@@ -1,0 +1,17 @@
+# Dependencies
+node_modules/
+
+# Build outputs & caches
+dist/
+*.tsbuildinfo
+coverage/
+
+# Git worktrees
+.worktrees/
+
+# Environment & local files
+.env
+.env.*
+!.env.example
+.DS_Store
+*.log
