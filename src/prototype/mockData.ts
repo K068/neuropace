@@ -1,21 +1,95 @@
-// Clean, decoupled Mock Data & lightweight visual curve synthesizer for NeuroPace v2.
-// All fields stay structured for Step 3 (传话清单) & Step 4 (真实引擎对接), while copy speaks plain human language.
+// Dynamic per-day & individualized Mock Data synthesizer for NeuroPace v7.
+// Single Source of Truth + Individual Chronotype (MSFsc) x Caffeine Metabolism (CYP1A2 t1/2)
+// + Population Mean vs. Personalized Fit Dual-Line Comparison.
 
-export type ScenarioId = 'cramming' | 'stoploss' | 'calibrated';
+export type ScenarioId = 'current' | 'optimized' | 'personal';
 
-export interface PrototypeControls {
-  /** 喝咖啡时刻 (小时, 8.0 - 23.5) */
-  coffeeHour: number;
-  /** 单次咖啡因剂量 (mg, 0 - 300) */
-  coffeeMg: number;
-  /** 每晚睡眠时长 (小时, 4.0 - 8.5) */
-  sleepHours: number;
-  /** 考前 3 天总复习时长 (小时, 4 - 14) */
-  studyHours: number;
-  /** 是否开启智能重排作息 */
-  stopLossEnabled: boolean;
-  /** 考试时刻 (小时, 默认 60 = 第 3 天中午 12:00) */
-  examHour: number;
+export type CoffeeTypeId = 'tea' | 'latte' | 'americano' | 'espresso';
+
+export type ChronotypeKey = 'early' | 'standard' | 'owl';
+export type MetabolismKey = 'fast' | 'standard' | 'slow';
+
+export interface ChronotypePreset {
+  key: ChronotypeKey;
+  label: string;
+  short: string;
+  phi: number;
+  clock: string;
+}
+
+export interface MetabolismPreset {
+  key: MetabolismKey;
+  label: string;
+  short: string;
+  halfLife: number;
+  clock: string;
+}
+
+export const CHRONOTYPE_PRESETS: readonly ChronotypePreset[] = [
+  { key: 'early', label: '早鸟型', short: '早鸟', phi: 2.5, clock: '02:30' },
+  { key: 'standard', label: '标准型', short: '标准', phi: 4.0, clock: '04:00' },
+  { key: 'owl', label: '夜猫型', short: '夜猫', phi: 5.5, clock: '05:30' },
+];
+
+export const METABOLISM_PRESETS: readonly MetabolismPreset[] = [
+  { key: 'fast', label: '快代谢', short: '快代谢', halfLife: 3.5, clock: '3.5h' },
+  { key: 'standard', label: '标准', short: '标准', halfLife: 5.0, clock: '5.0h' },
+  { key: 'slow', label: '慢代谢', short: '慢代谢', halfLife: 7.0, clock: '7.0h' },
+];
+
+export function getChronotypePreset(phi: number): ChronotypePreset {
+  if (phi < 3.3) return CHRONOTYPE_PRESETS[0];
+  if (phi > 4.7) return CHRONOTYPE_PRESETS[2];
+  return CHRONOTYPE_PRESETS[1];
+}
+
+export function getMetabolismPreset(halfLife: number): MetabolismPreset {
+  if (halfLife < 4.25) return METABOLISM_PRESETS[0];
+  if (halfLife > 6.0) return METABOLISM_PRESETS[2];
+  return METABOLISM_PRESETS[1];
+}
+
+export interface CoffeePreset {
+  type: CoffeeTypeId;
+  label: string;
+  doseMg: number;
+}
+
+export const COFFEE_PRESETS: CoffeePreset[] = [
+  { type: 'tea', label: '茶饮', doseMg: 50 },
+  { type: 'latte', label: '拿铁', doseMg: 80 },
+  { type: 'americano', label: '美式', doseMg: 120 },
+  { type: 'espresso', label: '双份浓缩', doseMg: 200 },
+];
+
+export const DAY_NAMES: readonly [string, string, string] = ['今天', '明天', '后天'];
+export const DAY_TABS: readonly { idx: 0 | 1 | 2; label: string }[] = [
+  { idx: 0, label: '今天 D1' },
+  { idx: 1, label: '明天 D2' },
+  { idx: 2, label: '后天 D3' },
+];
+
+export interface SleepNightConfig {
+  id: 'n1' | 'n2';
+  nightIndex: 0 | 1;
+  label: string;
+  bedHour: number; // 21.0 .. 27.5
+  duration: number; // 4.0 .. 9.5
+}
+
+export interface CoffeeEventItem {
+  id: string;
+  dayIndex: 0 | 1 | 2;
+  hour: number; // 7.0 .. 23.5
+  doseMg: number;
+  type: CoffeeTypeId;
+}
+
+export interface ScheduleState {
+  sleepNights: [SleepNightConfig, SleepNightConfig];
+  coffeeEvents: CoffeeEventItem[];
+  taskMode: 'baseline' | 'optimized';
+  keyHour: number; // 60 = 后天 12:00
 }
 
 export interface WearableMockSummary {
@@ -30,7 +104,7 @@ export interface WearableMockSummary {
 export interface FeelingCheckInMock {
   id: string;
   label: string;
-  score: number; // maps cleanly to 1-9 KSS under the hood
+  score: number;
   bandAfter: number;
 }
 
@@ -40,10 +114,26 @@ export interface CalibrationMockState {
   halfLife: number;
   tauD: number;
   confidenceHalfWidth: number;
+  memoryDays: number;
+  fitPct: number;
   chronotypeLabel: string;
   coldStartDone: boolean;
   wearable: WearableMockSummary | null;
   checkIns: FeelingCheckInMock[];
+}
+
+export interface CognitiveTaskBlock {
+  id: string;
+  short: string;
+  full: string;
+  lane: 0 | 1 | 2;
+  cram: [number, number];
+  opt: [number, number];
+  gain: string;
+  fullGain: string;
+  risk: string;
+  loss: boolean;
+  kind: 'peak' | 'moss';
 }
 
 export interface TimelinePointMock {
@@ -51,26 +141,38 @@ export interface TimelinePointMock {
   alertness: number;
   alertnessLow: number;
   alertnessHigh: number;
-  retention: number;
+  focus: number;
   caffeineMgL: number;
-  predictedKss: number;
+  caffeineMg: number;
+  fatigueLoad: number;
+  naturalWake: number;
+  caffeineBoostPct: number;
   isSleeping: boolean;
-  isStudying: boolean;
+  isWorking: boolean;
   isCrash: boolean;
 }
 
-export interface WindowBlockMock {
-  id: string;
+export interface ResolvedSleepWindow {
+  id: 'n1' | 'n2';
+  nightIndex: 0 | 1;
   start: number;
   end: number;
-  label: string;
+  duration: number;
+  bedHour: number;
+  residualCafMg: number;
+  deepSleepRate: number;
+  isLateCoffeeImpacted: boolean;
+  isShortSleep: boolean;
 }
 
-export interface CoffeeEventMock {
+export interface ResolvedCoffeeEvent {
   id: string;
+  dayIndex: 0 | 1 | 2;
   hour: number;
-  mg: number;
-  dayIndex: number;
+  absHour: number;
+  doseMg: number;
+  type: CoffeeTypeId;
+  typeLabel: string;
   isLate: boolean;
 }
 
@@ -81,24 +183,39 @@ export interface InsightNoteMock {
   detail: string;
 }
 
+export interface CustomIntervention {
+  id: string;
+  tag: string;
+  headline: string;
+  detail: string;
+  metric: string;
+  tone: 'orange' | 'cobalt' | 'moss';
+  range?: [number, number];
+}
+
 export interface SimulationMockOutput {
   points: TimelinePointMock[];
-  baselinePoints: TimelinePointMock[];
-  sleepWindows: WindowBlockMock[];
-  studyWindows: WindowBlockMock[];
-  coffeeEvents: CoffeeEventMock[];
-  cutoffHour: number;
+  populationPoints: TimelinePointMock[]; // 群体通用均值参照线 (phi=4.0, t1/2=5.0h)
+  baselinePoints: TimelinePointMock[] | null;
+  sleepWindows: ResolvedSleepWindow[];
+  coffeeEvents: ResolvedCoffeeEvent[];
+  cutoffHours: [number, number, number];
+  tonightCutoff: number;
+  tonightDeepSleepRate: number;
+  tonightLateCoffee: boolean;
+  tonightShortSleep: boolean;
+  savedDeepMinutes: number;
   kpis: {
-    examRetention: number;
-    examRetentionDelta: number;
-    encodingEfficiency: number;
-    encodingEfficiencyDelta: number;
+    keyMomentEnergy: number;
+    keyMomentEnergyDelta: number;
+    focusEfficiency: number;
+    focusEfficiencyDelta: number;
+    accuracyPct: number;
     deepSleepRate: number;
-    deepSleepRateDelta: number;
     crashHours: number;
-    crashHoursDelta: number;
   };
   verdict: InsightNoteMock;
+  interventions: CustomIntervention[];
 }
 
 export interface BenchmarkBinMock {
@@ -114,26 +231,205 @@ export interface BenchmarkMockData {
   retentionLift: number;
   baselineCrashRate: number;
   neuropaceCrashRate: number;
-  crashDropPct: number;
   bins: BenchmarkBinMock[];
 }
 
-export const DEFAULT_CONTROLS: PrototypeControls = {
-  coffeeHour: 21.0,
-  coffeeMg: 200,
-  sleepHours: 5.0,
-  studyHours: 10,
-  stopLossEnabled: false,
-  examHour: 60,
+export function getCoffeeLabel(type: CoffeeTypeId): string {
+  return COFFEE_PRESETS.find((p) => p.type === type)?.label ?? '美式';
+}
+
+// 3 staggered Gantt lanes: bars render at exact durations while detached labels never clip or collide.
+export const COGNITIVE_TASKS: CognitiveTaskBlock[] = [
+  {
+    id: 't1',
+    short: '架构设计',
+    full: '深度架构设计 · 核心方案与边界拆解',
+    lane: 0,
+    cram: [19.5, 24.5],
+    opt: [9.5, 13.5],
+    gain: '+14%',
+    fullGain: '+14.2%',
+    risk: '深夜疲劳段，深度思考效率下降约 28%',
+    loss: true,
+    kind: 'peak',
+  },
+  {
+    id: 't2',
+    short: '方案攻坚',
+    full: '核心方案攻坚 · 关键难点与决策评审',
+    lane: 1,
+    cram: [13.5, 17.5],
+    opt: [15.5, 19.0],
+    gain: '+12%',
+    fullGain: '+11.8%',
+    risk: '常规清醒窗口，专注度较平稳',
+    loss: false,
+    kind: 'peak',
+  },
+  {
+    id: 't3',
+    short: '逻辑推演',
+    full: '复杂逻辑推演 · 多步骤验证与排错',
+    lane: 2,
+    cram: [42.0, 47.0],
+    opt: [33.5, 37.5],
+    gain: '+16%',
+    fullGain: '+15.6%',
+    risk: '熬夜次日犯困低谷，容易漏掉关键细节',
+    loss: true,
+    kind: 'moss',
+  },
+  {
+    id: 't4',
+    short: '事务复盘',
+    full: '常规事务复盘 · 进度同步与问题整理',
+    lane: 1,
+    cram: [36.0, 40.5],
+    opt: [39.5, 43.0],
+    gain: '+9%',
+    fullGain: '+9.4%',
+    risk: '午后轻度波动，适合协作沟通与复盘',
+    loss: false,
+    kind: 'peak',
+  },
+  {
+    id: 't5',
+    short: '信息整理',
+    full: '低负荷信息整理 · 资料汇总与终版核对',
+    lane: 0,
+    cram: [52.5, 57.0],
+    opt: [55.5, 59.5],
+    gain: '+7%',
+    fullGain: '+7.4%',
+    risk: '连续晚睡尾段，细节核对易疲劳',
+    loss: true,
+    kind: 'moss',
+  },
+];
+
+// Personalized safety cutoff: shifts dynamically from ~13:30 (early + slow) to ~19:30 (owl + fast)!
+export function computePersonalizedCutoff(
+  bedHour: number,
+  phi: number,
+  halfLife: number
+): number {
+  const naturalBed = phi + 19.5; // Early(2.5)->22:00, Standard(4.0)->23:30, Owl(5.5)->01:00
+  const anchorBed = bedHour * 0.45 + naturalBed * 0.55;
+  const clearanceHours = halfLife * 1.32; // 3.5h->4.6h, 5.0h->6.6h, 7.0h->9.2h
+  const raw = anchorBed - clearanceHours;
+  const clamped = Math.max(12.5, Math.min(20.0, raw));
+  return Math.round(clamped * 2) / 2; // crisp 30-min instrument increments
+}
+
+export function createBaselineSchedule(): ScheduleState {
+  // Day 1 has an afternoon 16:00 Americano so toggling Fast (3.5h) vs Slow (7.0h) metabolism
+  // immediately flips tonight's sleep impact from Safe to Orange Warning!
+  return {
+    sleepNights: [
+      { id: 'n1', nightIndex: 0, label: '今晚 (D1→D2)', bedHour: 25.0, duration: 5.5 },
+      { id: 'n2', nightIndex: 1, label: '明晚 (D2→D3)', bedHour: 24.5, duration: 6.0 },
+    ],
+    coffeeEvents: [
+      { id: 'c-d1-1', dayIndex: 0, hour: 16.0, doseMg: 120, type: 'americano' },
+      { id: 'c-d2-1', dayIndex: 1, hour: 10.0, doseMg: 120, type: 'americano' },
+      { id: 'c-d2-2', dayIndex: 1, hour: 16.5, doseMg: 200, type: 'espresso' },
+      { id: 'c-d3-1', dayIndex: 2, hour: 9.5, doseMg: 120, type: 'americano' },
+    ],
+    taskMode: 'baseline',
+    keyHour: 60,
+  };
+}
+
+export function createOptimizedSchedule(cal?: CalibrationMockState): ScheduleState {
+  const phi = cal?.phi ?? 4.0;
+  const halfLife = cal?.halfLife ?? 5.0;
+  const targetBed = clamp(Math.round((phi + 19.5) * 2) / 2, 22.5, 24.5);
+  const safeCut = computePersonalizedCutoff(targetBed, phi, halfLife);
+  const safeAfternoon = Math.max(10.0, Math.min(14.5, safeCut - 1.0));
+  const morningCup = Math.max(8.5, Math.min(10.5, targetBed - 14.0));
+
+  return {
+    sleepNights: [
+      { id: 'n1', nightIndex: 0, label: '今晚 (D1→D2)', bedHour: targetBed, duration: 7.5 },
+      { id: 'n2', nightIndex: 1, label: '明晚 (D2→D3)', bedHour: targetBed, duration: 7.5 },
+    ],
+    coffeeEvents: [
+      { id: 'c-opt-d1-1', dayIndex: 0, hour: safeAfternoon, doseMg: 80, type: 'latte' },
+      { id: 'c-opt-d2-1', dayIndex: 1, hour: morningCup, doseMg: 80, type: 'latte' },
+      { id: 'c-opt-d2-2', dayIndex: 1, hour: safeAfternoon, doseMg: 80, type: 'latte' },
+      { id: 'c-opt-d3-1', dayIndex: 2, hour: morningCup, doseMg: 80, type: 'latte' },
+    ],
+    taskMode: 'optimized',
+    keyHour: 60,
+  };
+}
+
+export function cloneSchedule(s: ScheduleState): ScheduleState {
+  return {
+    sleepNights: [{ ...s.sleepNights[0] }, { ...s.sleepNights[1] }],
+    coffeeEvents: s.coffeeEvents.map((e) => ({ ...e })),
+    taskMode: s.taskMode,
+    keyHour: s.keyHour,
+  };
+}
+
+// Start with an individualized profile (夜猫型 05:30 / 慢代谢 7.0h) so the dual-line comparison
+// against Population Mean (标准 04:00 / 5.0h) and dynamic 14:30-15:00 cutoff shine immediately!
+export const INITIAL_CALIBRATION: CalibrationMockState = {
+  stage: 2,
+  phi: 5.5,
+  halfLife: 7.0,
+  tauD: 4.1,
+  confidenceHalfWidth: 4.8,
+  memoryDays: 14,
+  fitPct: 91,
+  chronotypeLabel: '夜猫型',
+  coldStartDone: true,
+  wearable: {
+    source: 'Apple Watch',
+    nights: 14,
+    avgSleepHours: 6.7,
+    deepRatioPct: 21,
+    remRatioPct: 23,
+    estimatedTauD: 4.1,
+  },
+  checkIns: [],
 };
 
-export const INITIAL_CALIBRATION: CalibrationMockState = {
+export const PERSONALIZED_CALIBRATION: CalibrationMockState = {
+  stage: 3,
+  phi: 5.5,
+  halfLife: 7.0,
+  tauD: 3.9,
+  confidenceHalfWidth: 2.4,
+  memoryDays: 14,
+  fitPct: 94,
+  chronotypeLabel: '夜猫型',
+  coldStartDone: true,
+  wearable: {
+    source: 'Apple Watch',
+    nights: 14,
+    avgSleepHours: 6.7,
+    deepRatioPct: 21,
+    remRatioPct: 23,
+    estimatedTauD: 3.9,
+  },
+  checkIns: [
+    { id: 'c1', label: '有点累', score: 6, bandAfter: 4.2 },
+    { id: 'c2', label: '状态稳', score: 4, bandAfter: 3.1 },
+    { id: 'c3', label: '很清醒', score: 2, bandAfter: 2.4 },
+  ],
+};
+
+const POPULATION_CALIBRATION: CalibrationMockState = {
   stage: 0,
-  phi: 4.5,
-  halfLife: 5.8,
+  phi: 4.0,
+  halfLife: 5.0,
   tauD: 4.3,
   confidenceHalfWidth: 14.2,
-  chronotypeLabel: '还没测过作息（先按大众均值估算）',
+  memoryDays: 0,
+  fitPct: 62,
+  chronotypeLabel: '标准型',
   coldStartDone: false,
   wearable: null,
   checkIns: [],
@@ -158,13 +454,12 @@ export const WEARABLE_MOCK_SAMPLES: Record<'apple' | 'huawei', WearableMockSumma
   },
 };
 
-/** 5 plain-language sleepy levels (internally mapped to KSS 1-9 for engine hookup) */
 export const FEELING_LEVELS: Array<{ label: string; score: number; hint: string }> = [
-  { label: '很清醒', score: 2, hint: '思路清楚，适合啃难题' },
-  { label: '还不错', score: 4, hint: '状态稳定，能专心看书' },
-  { label: '有点累', score: 6, hint: '开始走神，效率在往下掉' },
-  { label: '很困了', score: 7, hint: '眼皮打架，建议小睡或休息' },
-  { label: '撑不住', score: 9, hint: '硬扛基本记不住，立刻去睡' },
+  { label: '很清醒', score: 2, hint: '思路清楚，适合推进架构设计与方案攻坚' },
+  { label: '状态稳', score: 4, hint: '专注平稳，适合按计划处理复杂逻辑推演' },
+  { label: '有点累', score: 6, hint: '轻微疲惫，建议切到事务复盘或信息整理' },
+  { label: '比较困', score: 7, hint: '精力走低，建议 20 分钟小睡恢复一下' },
+  { label: '非常困', score: 9, hint: '继续硬扛效率极低，建议早点停手休息' },
 ];
 
 export const BENCHMARK_MOCK_DATA: BenchmarkMockData = {
@@ -174,7 +469,6 @@ export const BENCHMARK_MOCK_DATA: BenchmarkMockData = {
   retentionLift: 19.4,
   baselineCrashRate: 78.4,
   neuropaceCrashRate: 6.2,
-  crashDropPct: 92,
   bins: [
     { label: '45%', baseline: 42, neuropace: 0 },
     { label: '50%', baseline: 96, neuropace: 2 },
@@ -196,244 +490,348 @@ export function formatHourClock(totalHours: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
+export function formatBedClock(bedHour: number): string {
+  const clock = formatHourClock(bedHour);
+  return bedHour >= 24 ? `次日 ${clock}` : clock;
+}
+
 export function formatDayClock(totalHours: number): string {
-  const day = Math.floor(totalHours / 24) + 1;
-  return `第 ${day} 天 ${formatHourClock(totalHours)}`;
+  const day = Math.min(2, Math.max(0, Math.floor(totalHours / 24)));
+  return `${DAY_NAMES[day]} ${formatHourClock(totalHours)}`;
 }
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
-function synthesizeRun(
-  controls: PrototypeControls,
-  calibration: CalibrationMockState,
-  asOptimized: boolean
-) {
-  const effSleep = asOptimized ? Math.max(7.5, controls.sleepHours) : controls.sleepHours;
-  const effCoffeeHour = asOptimized ? Math.min(14.0, controls.coffeeHour) : controls.coffeeHour;
-  const effCoffeeMg = asOptimized ? Math.min(120, controls.coffeeMg > 0 ? 120 : 0) : controls.coffeeMg;
-
-  const wakeBase = clamp(calibration.phi + 3.2, 6.5, 9.5);
-  const bedBase = (wakeBase - effSleep + 24) % 24;
-  const rawCutoff = bedBase - Math.min(8.5, calibration.halfLife * 1.25);
-  const cutoffHour = clamp(rawCutoff < 12 ? rawCutoff + 24 : rawCutoff, 14.0, 18.5);
-
-  const n1Start = asOptimized ? 23.5 : clamp(26.5 - (effSleep - 4.5) * 0.65, 23.0, 27.0);
-  const n2Start = asOptimized ? 47.5 : clamp(50.5 - (effSleep - 4.5) * 0.65, 47.0, 51.0);
-  const sleepWindows: WindowBlockMock[] = [
-    { id: 'slp-1', start: n1Start, end: n1Start + effSleep, label: '第 1 晚睡觉' },
-    { id: 'slp-2', start: n2Start, end: n2Start + effSleep, label: '考前夜睡觉' },
-  ];
-
-  const coffeeEvents: CoffeeEventMock[] = [];
-  if (effCoffeeMg > 0) {
-    coffeeEvents.push(
-      {
-        id: 'cof-d1',
-        hour: effCoffeeHour,
-        mg: effCoffeeMg,
-        dayIndex: 1,
-        isLate: effCoffeeHour > cutoffHour,
-      },
-      {
-        id: 'cof-d2',
-        hour: 24 + effCoffeeHour,
-        mg: effCoffeeMg,
-        dayIndex: 2,
-        isLate: effCoffeeHour > cutoffHour,
-      }
-    );
+function caffeineAt(
+  t: number,
+  events: Array<{ absHour: number; doseMg: number }>,
+  halfLife: number
+): number {
+  let mg = 0;
+  for (const c of events) {
+    if (t >= c.absHour) {
+      const dtC = t - c.absHour;
+      mg += c.doseMg * (1 - Math.exp(-dtC / 0.45)) * Math.exp((-Math.LN2 * dtC) / halfLife);
+    }
   }
+  return mg;
+}
 
-  const blockLen = clamp(controls.studyHours / 3, 1.5, 4.5);
-  const studyWindows: WindowBlockMock[] = asOptimized
-    ? [
-        { id: 'stu-1', start: 9.5, end: 9.5 + blockLen, label: '高效复习' },
-        { id: 'stu-2', start: 33.5, end: 33.5 + blockLen, label: '高效复习' },
-        { id: 'stu-3', start: 56.0, end: Math.min(controls.examHour - 0.5, 56.0 + blockLen * 0.9), label: '考前回顾' },
-      ]
-    : [
-        { id: 'stu-1', start: 20.0, end: 20.0 + blockLen, label: '夜间硬扛' },
-        { id: 'stu-2', start: 44.0, end: 44.0 + blockLen, label: '深夜硬扛' },
-        { id: 'stu-3', start: 55.5, end: Math.min(controls.examHour - 0.5, 55.5 + blockLen * 0.8), label: '考前突击' },
-      ];
-
-  const latePast = Math.max(0, effCoffeeHour - cutoffHour);
-  const cafPenalty =
-    effCoffeeMg > 0
-      ? clamp((latePast / 5.5) * (effCoffeeMg / 200) * (calibration.halfLife / 5.8), 0, 1)
-      : 0;
-  const debtFactor = clamp((7.5 - effSleep) / 3.5, 0, 1);
-  const deepSleepRate = clamp(
-    94 - cafPenalty * 24 - debtFactor * 16 - (calibration.tauD - 4.0) * 3,
-    46,
-    96
+function runScheduleCore(schedule: ScheduleState, calibration: CalibrationMockState) {
+  const halfLife = calibration.halfLife;
+  const cutoff0 = computePersonalizedCutoff(
+    schedule.sleepNights[0].bedHour,
+    calibration.phi,
+    halfLife
   );
+  const cutoff1 = computePersonalizedCutoff(
+    schedule.sleepNights[1].bedHour,
+    calibration.phi,
+    halfLife
+  );
+  const cutoffHours: [number, number, number] = [cutoff0, cutoff1, cutoff1];
+
+  const resolvedCoffees: ResolvedCoffeeEvent[] = schedule.coffeeEvents
+    .map((ev) => {
+      const absHour = ev.dayIndex * 24 + ev.hour;
+      const dayCutoff = cutoffHours[ev.dayIndex];
+      return {
+        ...ev,
+        absHour,
+        typeLabel: getCoffeeLabel(ev.type),
+        isLate: ev.dayIndex < 2 && ev.hour > dayCutoff,
+      };
+    })
+    .sort((a, b) => a.absHour - b.absHour);
+
+  const sleepWindows: ResolvedSleepWindow[] = schedule.sleepNights.map((sn) => {
+    const start = sn.nightIndex * 24 + sn.bedHour;
+    const end = Math.min(72, start + sn.duration);
+    const residualCafMg = caffeineAt(start, resolvedCoffees, halfLife);
+    const cafPenalty = clamp((residualCafMg - 22) / 95, 0, 1);
+    const shortPenalty = clamp((7.2 - sn.duration) / 3.2, 0, 1);
+    const deepSleepRate = clamp(
+      95 - cafPenalty * 32 - shortPenalty * 18 - (calibration.tauD - 4.0) * 3,
+      38,
+      96
+    );
+    const dayLateCup = resolvedCoffees.some((c) => c.dayIndex === sn.nightIndex && c.isLate);
+    return {
+      id: sn.id,
+      nightIndex: sn.nightIndex,
+      start,
+      end,
+      duration: sn.duration,
+      bedHour: sn.bedHour,
+      residualCafMg,
+      deepSleepRate,
+      isLateCoffeeImpacted: dayLateCup || residualCafMg > 36,
+      isShortSleep: sn.duration < 6.5,
+    };
+  });
+
+  const isOptTasks = schedule.taskMode === 'optimized';
+  const taskWindows = COGNITIVE_TASKS.map((tk) => {
+    const [s, e] = isOptTasks ? tk.opt : tk.cram;
+    return { id: tk.id, start: s, end: e };
+  });
 
   const points: TimelinePointMock[] = [];
   let sleepPressure = 0.24;
-  let retention = 54;
+  let focus = 58;
   let crashSteps = 0;
-  let studyEffSum = 0;
-  let studySteps = 0;
-  let examRetention = 65;
+  let workEffSum = 0;
+  let workSteps = 0;
+  let keyMomentEnergy = 65;
 
   const dt = 0.5;
   const halfWidth = calibration.confidenceHalfWidth;
 
   for (let i = 0; i <= 144; i++) {
     const t = i * dt;
-    const isSleeping = sleepWindows.some((w) => t >= w.start && t <= w.end);
-    const isStudying = studyWindows.some((w) => t >= w.start && t <= w.end);
+    const activeSleep = sleepWindows.find((w) => t >= w.start && t <= w.end) ?? null;
+    const isSleeping = activeSleep !== null;
+    const isWorking = taskWindows.some((w) => t >= w.start && t <= w.end);
 
-    let caffeineMgL = 0;
-    for (const c of coffeeEvents) {
-      if (t >= c.hour) {
-        const dtC = t - c.hour;
-        const absorption = 1 - Math.exp(-dtC / 0.45);
-        const elimination = Math.exp((-Math.LN2 * dtC) / calibration.halfLife);
-        caffeineMgL += (c.mg / 40) * absorption * elimination;
-      }
+    let sleepDepth = 0;
+    if (activeSleep) {
+      const s = Math.min(
+        clamp((t - activeSleep.start) / 0.75, 0, 1),
+        clamp((activeSleep.end - t) / 0.75, 0, 1)
+      );
+      sleepDepth = 0.5 - 0.5 * Math.cos(Math.PI * s);
     }
 
-    if (isSleeping) {
-      const recoveryBoost = (deepSleepRate / 92) * (4.1 / calibration.tauD);
-      sleepPressure = sleepPressure * Math.exp((-dt * recoveryBoost) / 3.6);
+    const caffeineMg = caffeineAt(t, resolvedCoffees, halfLife);
+    const caffeineMgL = caffeineMg / 40;
+    const caffeineBoostPct = clamp((caffeineMg / (caffeineMg + 85)) * 100, 0, 95);
+
+    if (activeSleep) {
+      const recoveryBoost = (activeSleep.deepSleepRate / 92) * (4.1 / calibration.tauD);
+      sleepPressure = sleepPressure * Math.exp((-dt * recoveryBoost) / 3.55);
     } else {
-      const studyLoad = isStudying ? 1.24 : 1.0;
-      sleepPressure = 1 - (1 - sleepPressure) * Math.exp((-dt * studyLoad) / 18.5);
+      const workLoad = isWorking ? 1.22 : 1.0;
+      sleepPressure = 1 - (1 - sleepPressure) * Math.exp((-dt * workLoad) / 18.2);
     }
     sleepPressure = clamp(sleepPressure, 0.05, 0.96);
 
+    // Circadian phase driven directly by individual MSFsc (phi)!
     const phaseAngle = ((t - (calibration.phi + 11.5)) / 24) * 2 * Math.PI;
     const circadian = 0.5 + 0.5 * Math.cos(phaseAngle);
     const hod = t % 24;
-    const postLunchDip = 0.07 * Math.exp(-Math.pow((hod - 14.5) / 1.8, 2));
+    const dipCenter = 10.5 + calibration.phi; // Early 13:00, Standard 14:30, Owl 16:00
+    const postLunchDip = 0.08 * Math.exp(-Math.pow((hod - dipCenter) / 1.8, 2));
 
+    const prevNight = t >= 48 ? sleepWindows[1] : t >= 24 ? sleepWindows[0] : null;
+    const prevDebt = prevNight
+      ? clamp((7.2 - prevNight.duration) / 3.2, 0, 1) +
+        (prevNight.isLateCoffeeImpacted ? 0.38 : 0)
+      : 0;
     const rebound =
-      !isSleeping && t > 28 && cafPenalty > 0.25 && caffeineMgL < 1.2
-        ? (cafPenalty * 14 + debtFactor * 10) * Math.exp(-Math.pow((hod - 13.5) / 4.2, 2))
+      !isSleeping && prevDebt > 0.25 && caffeineMgL < 1.3
+        ? prevDebt * 12 * Math.exp(-Math.pow((hod - dipCenter) / 4.0, 2))
         : 0;
 
-    const rawAlertness =
-      36 +
-      (1 - sleepPressure) * 44 +
-      (circadian - postLunchDip) * 24 +
-      Math.min(18, caffeineMgL * 4.4) -
-      rebound -
-      (asOptimized ? 0 : debtFactor * 6);
+    const awakeA =
+      35 +
+      (1 - sleepPressure) * 45 +
+      (circadian - postLunchDip) * 25 +
+      Math.min(18, caffeineMgL * 4.3) -
+      rebound;
 
-    const alertness = clamp(isSleeping ? rawAlertness * 0.55 + 14 : rawAlertness, 12, 97);
+    const sleepA = awakeA * 0.56 + 15;
+    const alertness = clamp(awakeA * (1 - sleepDepth) + sleepA * sleepDepth, 14, 96);
     const isCrash = !isSleeping && alertness < 44;
     if (isCrash) crashSteps += 1;
 
-    const encodingEff = clamp((alertness - 15) * 1.12, 18, 96);
-    if (isStudying) {
-      studyEffSum += encodingEff;
-      studySteps += 1;
-      const gain = (encodingEff / 100) * (asOptimized ? 4.4 : 3.2) * dt;
-      retention = clamp(retention + gain * ((100 - retention) / 42), 20, 96);
-    } else if (isSleeping) {
-      const consolidation = ((deepSleepRate - 65) / 100) * 1.1 * dt;
-      retention = clamp(retention + Math.max(-0.25, consolidation), 20, 96);
+    const encodingEff = clamp((alertness - 14) * 1.12, 18, 96);
+    if (isWorking) {
+      workEffSum += encodingEff;
+      workSteps += 1;
+      const gain = (encodingEff / 100) * (isOptTasks ? 3.2 : 2.3) * dt;
+      focus = clamp(focus + gain * ((100 - focus) / 40), 22, 96);
+    } else if (activeSleep) {
+      const consolidation = ((activeSleep.deepSleepRate - 64) / 100) * 1.15 * dt;
+      focus = clamp(focus + Math.max(-0.25, consolidation), 22, 96);
     } else {
-      const decayRate = asOptimized ? 0.32 : 0.48;
-      retention = clamp(retention - decayRate * dt, 20, 96);
+      const decayRate = isOptTasks ? 0.28 : 0.42;
+      focus = clamp(focus - decayRate * dt, 22, 96);
     }
 
-    if (Math.abs(t - controls.examHour) < dt * 0.6) {
-      examRetention = retention;
+    if (Math.abs(t - schedule.keyHour) < dt * 0.6) {
+      keyMomentEnergy = clamp(alertness * 0.45 + focus * 0.55, 22, 96);
     }
 
-    const localHalf = halfWidth * (isSleeping ? 0.65 : 1.0);
+    const localHalf = halfWidth * (1 - sleepDepth * 0.35);
     points.push({
       t,
       alertness,
       alertnessLow: clamp(alertness - localHalf, 6, 98),
       alertnessHigh: clamp(alertness + localHalf, 8, 99),
-      retention,
+      focus,
       caffeineMgL,
-      predictedKss: clamp(9.2 - (alertness / 100) * 7.8, 1.2, 8.9),
+      caffeineMg,
+      fatigueLoad: sleepPressure * 100,
+      naturalWake: clamp((circadian - postLunchDip) * 100, 6, 98),
+      caffeineBoostPct,
       isSleeping,
-      isStudying,
+      isWorking,
       isCrash,
     });
   }
 
+  const night1 = sleepWindows[0];
   return {
     points,
     sleepWindows,
-    studyWindows,
-    coffeeEvents,
-    cutoffHour,
-    examRetention,
-    encodingEfficiency: studySteps > 0 ? studyEffSum / studySteps : 72,
-    deepSleepRate,
+    coffeeEvents: resolvedCoffees,
+    cutoffHours,
+    tonightCutoff: cutoffHours[0],
+    tonightDeepSleepRate: night1.deepSleepRate,
+    tonightLateCoffee: night1.isLateCoffeeImpacted,
+    tonightShortSleep: night1.isShortSleep,
+    keyMomentEnergy,
+    focusEfficiency: workSteps > 0 ? workEffSum / workSteps : 72,
     crashHours: crashSteps * dt,
   };
 }
 
-export function buildMockSimulation(
-  controls: PrototypeControls,
-  calibration: CalibrationMockState
+export function buildDynamicSimulation(
+  activeSchedule: ScheduleState,
+  calibration: CalibrationMockState,
+  baselineForComparison: ScheduleState | null
 ): SimulationMockOutput {
-  const baseline = synthesizeRun(controls, calibration, false);
-  const current = controls.stopLossEnabled
-    ? synthesizeRun(controls, calibration, true)
-    : baseline;
+  const current = runScheduleCore(activeSchedule, calibration);
+  const population = runScheduleCore(activeSchedule, POPULATION_CALIBRATION);
+  const baseline = baselineForComparison
+    ? runScheduleCore(baselineForComparison, calibration)
+    : null;
 
-  const lift = Math.max(0, current.examRetention - baseline.examRetention);
+  const energyDelta = baseline ? current.keyMomentEnergy - baseline.keyMomentEnergy : 0;
+  const focusDelta = baseline ? current.focusEfficiency - baseline.focusEfficiency : 0;
+  const accuracyPct = clamp(100 - calibration.confidenceHalfWidth, 80, 99);
+
+  const chrono = getChronotypePreset(calibration.phi);
+  const metab = getMetabolismPreset(calibration.halfLife);
+  const tonightCutoffStr = formatHourClock(current.tonightCutoff);
+  const residualMg = Math.round(current.sleepWindows[0].residualCafMg);
+  const savedDeepMinutes = current.tonightLateCoffee
+    ? Math.max(24, Math.min(64, Math.round((residualMg / 2.1) * (calibration.halfLife / 5.5))))
+    : 0;
+
+  const peakStart = (calibration.phi + 5.0) % 24;
+  const peakEnd = (peakStart + 3.5) % 24;
+  const peakWindowStr = `${formatHourClock(peakStart)}–${formatHourClock(peakEnd)}`;
+
+  const interventions: CustomIntervention[] = [];
+
+  if (metab.key === 'slow') {
+    interventions.push({
+      id: 'int-metab',
+      tag: `慢代谢 · t½ ${calibration.halfLife.toFixed(1)}h`,
+      headline: current.tonightLateCoffee
+        ? `${tonightCutoffStr} 后改用低因饮品`
+        : `已守住 ${tonightCutoffStr} 安全线`,
+      detail: current.tonightLateCoffee
+        ? `检测到你属慢代谢型，当前入睡前残留 ${residualMg}mg 咖啡因；建议 ${tonightCutoffStr} 后停咖，预计挽回 ${savedDeepMinutes} 分钟深睡。`
+        : `当前咖啡安排避开了你的慢代谢长尾，今晚深睡恢复率维持在 ${Math.round(current.tonightDeepSleepRate)}%。`,
+      metric: current.tonightLateCoffee ? `挽回 +${savedDeepMinutes}m 深睡` : '深睡无损',
+      tone: current.tonightLateCoffee ? 'orange' : 'moss',
+    });
+  } else if (metab.key === 'fast') {
+    interventions.push({
+      id: 'int-metab',
+      tag: `快代谢 · t½ ${calibration.halfLife.toFixed(1)}h`,
+      headline: `咖啡安全线可放宽至 ${tonightCutoffStr}`,
+      detail: `你属快代谢型，下午茶时段饮用美式几乎不侵占深睡窗；只需避开 ${tonightCutoffStr} 后摄入浓缩。`,
+      metric: `截止 ${tonightCutoffStr}`,
+      tone: current.tonightLateCoffee ? 'orange' : 'moss',
+    });
+  } else {
+    interventions.push({
+      id: 'int-metab',
+      tag: `标准代谢 · t½ ${calibration.halfLife.toFixed(1)}h`,
+      headline: current.tonightLateCoffee
+        ? `建议 ${tonightCutoffStr} 前喝完最后一杯`
+        : `代谢节奏平衡（截止 ${tonightCutoffStr}）`,
+      detail: current.tonightLateCoffee
+        ? `睡前仍有 ${residualMg}mg 咖啡因未代谢完，提前至 ${tonightCutoffStr} 前预计可多恢复 ${savedDeepMinutes} 分钟深睡。`
+        : `你的咖啡半衰期接近人群均值，当前摄入节奏不会压制今晚深睡。`,
+      metric: current.tonightLateCoffee ? `挽回 +${savedDeepMinutes}m 深睡` : '节奏稳健',
+      tone: current.tonightLateCoffee ? 'orange' : 'moss',
+    });
+  }
+
+  interventions.push({
+    id: 'int-chrono',
+    tag: `${chrono.label} · 相位 ${chrono.clock}`,
+    headline: `专属攻坚波峰：${peakWindowStr}`,
+    detail:
+      chrono.key === 'owl'
+        ? `你的生物钟较群体均值偏晚 1.5h，建议将架构设计与逻辑推演安排在 ${peakWindowStr}，避开早间惰性期。`
+        : chrono.key === 'early'
+          ? `你的生物钟较群体均值提前 1.5h，清晨 ${peakWindowStr} 清醒度最高，优先攻克高难决策效率翻倍。`
+          : `你的节律相位贴近标准昼夜节律，${peakWindowStr} 为自然清醒波峰，适合高负荷深度工作。`,
+    metric: `提效 +16%`,
+    tone: 'cobalt',
+    range: [peakStart, peakEnd],
+  });
+
   let verdict: InsightNoteMock;
-
-  if (controls.stopLossEnabled) {
+  if (baseline && energyDelta > 2.5) {
     verdict = {
       id: 'v-opt',
       tone: 'positive',
-      headline: `已避开深夜无效消耗，考前预计多记住 ${lift.toFixed(0)}%`,
-      detail: `把重点复习挪到上午精力最好的时候，咖啡提前到 ${formatHourClock(current.coffeeEvents[0]?.hour ?? 14)} 前喝，晚上睡够 7.5 小时帮大脑把知识存稳。`,
+      headline: '已按专属体质优化',
+      detail: `已对齐${chrono.label}作息与 ${tonightCutoffStr} 咖啡安全线，关键节点精力提升 +${energyDelta.toFixed(1)}%。`,
     };
-  } else if (current.coffeeEvents.some((c) => c.isLate)) {
-    const late = current.coffeeEvents[0];
+  } else if (current.tonightLateCoffee) {
     verdict = {
       id: 'v-coffee',
       tone: 'warning',
-      headline: `${formatHourClock(late.hour)} 喝咖啡太晚了，会影响今晚深睡`,
-      detail: `按你的代谢速度，最好在 ${formatHourClock(current.cutoffHour)} 前喝完最后一杯。现在这个时间点喝，睡着后大脑恢复变差，明天白天会明显犯困、记不住东西。`,
+      headline: `${metab.label}预警 · 咖啡越过 ${tonightCutoffStr}`,
+      detail: `睡前残留 ${residualMg}mg 咖啡因，建议 ${tonightCutoffStr} 后改用低因饮品，预计挽回 ${savedDeepMinutes} 分钟深睡。`,
     };
-  } else if (current.crashHours >= 1.5) {
+  } else if (current.tonightShortSleep || current.crashHours > 1.2) {
     verdict = {
-      id: 'v-crash',
+      id: 'v-short',
       tone: 'critical',
-      headline: `睡得太短，未来 3 天会出现 ${current.crashHours.toFixed(1)} 小时严重犯困期`,
-      detail: `每晚只睡 ${controls.sleepHours.toFixed(1)} 小时再硬背书，脑子吸收效率会大幅滑坡。点一下「帮我重排作息」，看看少熬夜能多记住多少。`,
+      headline: '睡得偏少 · 次日易现低谷',
+      detail: `今晚仅安排 ${activeSchedule.sleepNights[0].duration.toFixed(1)}h，建议点「一键优化排程」对齐你的${chrono.label}节律。`,
     };
   } else {
     verdict = {
       id: 'v-safe',
       tone: 'positive',
-      headline: '这套作息比较稳，白天精力不会突然崩盘',
-      detail: `喝咖啡和睡觉的时间没有互相打架，考前还能稳稳记住大约 ${current.examRetention.toFixed(0)}% 的内容。`,
+      headline: '今晚可安心入睡',
+      detail: `已匹配你的${chrono.label}/${metab.label}特征，关键节点精力预计维持 ${current.keyMomentEnergy.toFixed(1)}%。`,
     };
   }
 
   return {
     points: current.points,
-    baselinePoints: baseline.points,
+    populationPoints: population.points,
+    baselinePoints: baseline ? baseline.points : null,
     sleepWindows: current.sleepWindows,
-    studyWindows: current.studyWindows,
     coffeeEvents: current.coffeeEvents,
-    cutoffHour: current.cutoffHour,
+    cutoffHours: current.cutoffHours,
+    tonightCutoff: current.tonightCutoff,
+    tonightDeepSleepRate: current.tonightDeepSleepRate,
+    tonightLateCoffee: current.tonightLateCoffee,
+    tonightShortSleep: current.tonightShortSleep,
+    savedDeepMinutes,
     kpis: {
-      examRetention: current.examRetention,
-      examRetentionDelta: current.examRetention - baseline.examRetention,
-      encodingEfficiency: current.encodingEfficiency,
-      encodingEfficiencyDelta: current.encodingEfficiency - baseline.encodingEfficiency,
-      deepSleepRate: current.deepSleepRate,
-      deepSleepRateDelta: current.deepSleepRate - baseline.deepSleepRate,
+      keyMomentEnergy: current.keyMomentEnergy,
+      keyMomentEnergyDelta: energyDelta,
+      focusEfficiency: current.focusEfficiency,
+      focusEfficiencyDelta: focusDelta,
+      accuracyPct,
+      deepSleepRate: current.tonightDeepSleepRate,
       crashHours: current.crashHours,
-      crashHoursDelta: current.crashHours - baseline.crashHours,
     },
     verdict,
+    interventions,
   };
 }
