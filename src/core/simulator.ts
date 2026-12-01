@@ -1,3 +1,4 @@
+import { createDiagCov5 } from './ekf';
 import { computeEncodingEfficiency, stepMemoryState } from './memory';
 import { caffeineDosesToModulators, modulatorsToCaffeineDoses } from './modulators';
 import {
@@ -98,6 +99,7 @@ export function runSimulation(config: SimulationConfig): SimulationResult {
   let bestExamDist = Infinity;
   let peakFatigue = 0;
   let peakFatigueTime = -1;
+  let minAmplitude = 1.25;
 
   let worstDeepSleep = { time: -1, penaltyPct: 0, caf: 0 };
   let worstCrash = { time: -1, etaPct: 100, alertness: 100 };
@@ -108,6 +110,8 @@ export function runSimulation(config: SimulationConfig): SimulationResult {
     const c = series.processC[i];
     const caf = series.caffeineMgL[i];
     const f = series.fatigueF[i];
+    const lDebt = series.chronicDebtL[i];
+    const rc = series.circadianAmplitude[i];
     const modDelta = series.modulatorDelta[i];
     const phaseShift = series.phaseShiftHours[i];
     const qMult = series.sleepQualityMult[i];
@@ -117,6 +121,8 @@ export function runSimulation(config: SimulationConfig): SimulationResult {
     const isReviewing = !isSleeping && isTimeInBlocks(t, memoryBlocks);
     const qEff = computeEffectiveSleepQuality(config.params.sleepQuality, caf, qMult);
 
+    if (rc < minAmplitude) minAmplitude = rc;
+
     const mem = stepMemoryState({
       stabilityDays,
       elapsedDays,
@@ -124,6 +130,7 @@ export function runSimulation(config: SimulationConfig): SimulationResult {
       isSleeping,
       isReviewing,
       effectiveSleepQuality: qEff,
+      forgettingRate: config.params.forgettingRate,
       dtHours: dt,
     });
     stabilityDays = mem.stabilityDays;
@@ -186,6 +193,8 @@ export function runSimulation(config: SimulationConfig): SimulationResult {
       processC: c,
       caffeineMgL: caf,
       fatigueF: f,
+      chronicDebtL: lDebt,
+      circadianAmplitude: rc,
       modulatorDelta: modDelta,
       phaseShiftHours: phaseShift,
       alertness: a100,
@@ -200,6 +209,9 @@ export function runSimulation(config: SimulationConfig): SimulationResult {
       isDeepSleepPenalty,
     };
   }
+
+  const endChronicDebtL =
+    points.length > 0 ? points[points.length - 1].chronicDebtL : config.params.chronicDebtL;
 
   const warnings: SimulationWarning[] = [];
   if (worstDeepSleep.time >= 0) {
@@ -220,7 +232,23 @@ export function runSimulation(config: SimulationConfig): SimulationResult {
       detail: `此时认知算力跌至 ${Math.round(worstCrash.alertness)}%，有效产出效率仅剩 ${Math.round(worstCrash.etaPct)}%，建议拆分负荷并插入恢复窗口。`,
     });
   }
-  if (peakFatigue > 0.27 && peakFatigueTime >= 0) {
+  if (endChronicDebtL > 0.14) {
+    warnings.push({
+      id: 'chronic-debt-high',
+      severity: 'warning',
+      time: durationHours,
+      title: `McCauley 慢性睡眠债 L(t) 累积超标 (+${(endChronicDebtL * 100).toFixed(0)}%)`,
+      detail: `连续缺觉导致慢时间尺度稳态上限抬高，建议提前 2-3 晚执行“存觉”或保证 8h 连续修复睡眠。`,
+    });
+  } else if (minAmplitude < 0.78) {
+    warnings.push({
+      id: 'amplitude-damped',
+      severity: 'warning',
+      time: durationHours,
+      title: `昼夜节律振幅 R_C 塌陷 (${minAmplitude.toFixed(2)})`,
+      detail: `生物低谷期强迫清醒导致极限环振幅衰减，白天峰值算力被压低，建议晨间固定强光锚定。`,
+    });
+  } else if (peakFatigue > 0.27 && peakFatigueTime >= 0) {
     warnings.push({
       id: 'fatigue-overload',
       severity: 'warning',
@@ -253,6 +281,8 @@ export function runSimulation(config: SimulationConfig): SimulationResult {
     avgEncodingEfficiency: reviewPointCount > 0 ? reviewEtaSum / reviewPointCount : 0,
     deepSleepEfficiency: sleepPointCount > 0 ? (sleepQualitySum / sleepPointCount) * 100 : 100,
     peakFatiguePct: Math.round((peakFatigue / 0.45) * 100),
+    endChronicDebtL: Number(endChronicDebtL.toFixed(3)),
+    minAmplitude: Number(minAmplitude.toFixed(2)),
     netPhaseShiftHours: Number(netPhaseShiftHours.toFixed(2)),
     crashMinutes: Math.round(crashSteps * dt * 60),
     totalCaffeineMg,
@@ -261,12 +291,6 @@ export function runSimulation(config: SimulationConfig): SimulationResult {
   };
 }
 
-/**
- * DDL 止损重排算法 (融入多维精力调节与通用认知疲劳保护):
- * 1. 基于个体昼夜节律最低谷 phi 对齐保护核心 7.5h 睡眠窗
- * 2. 清除夜间蓝光/高压熬夜源，在晨间加入 45 分钟强光锚点 + 昼间战略低剂咖啡因 + 20分钟小睡减压
- * 3. 在考前高算力窗口内拆分通用 EffortBlock，并保留适当休息间隙避免疲劳储量 F(t) 过载
- */
 export function optimizeDdlSchedule(
   params: ChronotypeParams,
   examTime: number,
@@ -294,7 +318,6 @@ export function optimizeDdlSchedule(
   }
 
   const modulators: EnergyModulatorEvent[] = [];
-  // 晨间强光锚定昼夜相位
   const morningLight1 = clamp(bedHour + sleepDuration + 0.5, 7.0, 10.5);
   if (morningLight1 < examTime - 4) {
     modulators.push({
@@ -318,7 +341,6 @@ export function optimizeDdlSchedule(
     });
   }
 
-  // 午后 20 分钟小睡泄除部分认知疲劳 F(t)
   const nap1 = clamp(bedHour + 13.5, 12.5, 15.0);
   if (nap1 < examTime - 5) {
     modulators.push({
@@ -330,7 +352,6 @@ export function optimizeDdlSchedule(
     });
   }
 
-  // 战略低剂咖啡因 (严格早于安全截断时间)
   const cafWindow1 = Math.min(bedHour + 24 - 1.8 * params.halfLife, bedHour + 11.5);
   if (cafWindow1 > 9 && cafWindow1 < examTime - 4) {
     modulators.push({
@@ -375,7 +396,6 @@ export function optimizeDdlSchedule(
   const effortBlocks: EffortBlock[] = [];
   for (const t of chosenTimes) {
     const last = effortBlocks[effortBlocks.length - 1];
-    // 限制单块最长 3h 以防止疲劳过载，保持高效精力块
     if (last && Math.abs(last.end - t) < 1e-3 && last.end - last.start < 3.0) {
       last.end = t + 0.5;
     } else {
@@ -407,6 +427,7 @@ export interface DemoPreset {
 }
 
 export function createDefaultPreset(): DemoPreset {
+  const sigmas: [number, number, number, number, number] = [1.35, 1.65, 0.95, 0.28, 0.22];
   return {
     id: 'cramming-night-owl',
     name: '高压熬夜 · 多维失衡模式',
@@ -419,16 +440,21 @@ export function createDefaultPreset(): DemoPreset {
       sleepQuality: 0.96,
       sensitivity: 1.05,
       drainRate: 1.0,
+      circadianAmplitude: 0.96,
+      chronicDebtL: 0.06,
+      forgettingRate: 1.0,
       weightKg: 65,
     },
     uncertainty: {
-      sigmaPhi: 1.35,
-      sigmaHalfLife: 1.65,
-      sigmaTauD: 0.95,
-      sigmaSensitivity: 0.22,
-      sigmaDrainRate: 0.28,
+      sigmaPhi: sigmas[0],
+      sigmaHalfLife: sigmas[1],
+      sigmaTauD: sigmas[2],
+      sigmaDrainRate: sigmas[3],
+      sigmaSensitivity: sigmas[4],
+      cov5x5: createDiagCov5(sigmas),
       stage: 0,
       kssCheckIns: [],
+      pvtCheckIns: [],
       uncertaintyHistory: [{ label: '群体默认先验', width: 31.2 }],
     },
     sleepBlocks: [

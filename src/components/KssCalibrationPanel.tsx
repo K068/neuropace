@@ -1,23 +1,27 @@
 import { Brain, Check, Gauge, Sparkles } from 'lucide-react';
 import { useState } from 'react';
+import type { BlindSpotAlert, PvtSummary } from '../core/pvt';
 import { formatSimTime } from '../core/simulator';
 import type {
   ParameterUncertainty,
   SubjectiveDrainFeedback,
 } from '../core/types';
 import { CalibrationConvergenceViz } from '../viz/CalibrationConvergenceViz';
+import { MiniPvtWidget } from './MiniPvtWidget';
 
 interface KssCalibrationPanelProps {
   probeTime: number;
   predictedKssAtProbe: number;
   drainRate: number;
   uncertainty: ParameterUncertainty;
+  lastPvtResult?: { summary: PvtSummary; blindSpot: BlindSpotAlert } | null;
   onChangeProbeTime: (time: number) => void;
   onSubmitKss: (
     time: number,
     kssScore: number,
     drainFeedback: SubjectiveDrainFeedback
   ) => void;
+  onSubmitPvt: (time: number, rtMsList: number[]) => void;
 }
 
 const KSS_LABELS: Array<{ score: number; short: string; color: string }> = [
@@ -44,8 +48,10 @@ export function KssCalibrationPanel({
   predictedKssAtProbe,
   drainRate,
   uncertainty,
+  lastPvtResult,
   onChangeProbeTime,
   onSubmitKss,
+  onSubmitPvt,
 }: KssCalibrationPanelProps) {
   const [drainFeedback, setDrainFeedback] =
     useState<SubjectiveDrainFeedback>('normal');
@@ -56,7 +62,7 @@ export function KssCalibrationPanel({
       {/* Probe Time Picker */}
       <div className="rounded-xl border border-purple-500/25 bg-slate-950/65 p-3">
         <div className="mb-1.5 flex items-center justify-between text-[11px]">
-          <span className="font-semibold text-purple-200">选择体感打卡时刻</span>
+          <span className="font-semibold text-purple-200">选择校准时刻</span>
           <span className="font-mono text-cyan-300 tabular-nums">
             {formatSimTime(probeTime)} (预估 KSS ≈ {predictedKssAtProbe.toFixed(1)})
           </span>
@@ -90,15 +96,15 @@ export function KssCalibrationPanel({
         </div>
       </div>
 
-      {/* Subjective Drain Feedback (Category-agnostic adaptation) */}
+      {/* Subjective Drain Feedback */}
       <div className="rounded-xl border border-cyan-500/25 bg-slate-950/65 p-3">
         <div className="mb-1.5 flex items-center justify-between text-[11px]">
           <span className="flex items-center gap-1.5 font-semibold text-cyan-200">
             <Gauge className="h-3.5 w-3.5 text-cyan-400" />
-            近期精力耗损体感（自适应调节 κ_drain）
+            近期耗能体感（调 κ_drain）
           </span>
           <span className="font-mono text-purple-300 tabular-nums">
-            当前 κ_drain = {drainRate.toFixed(2)}
+            κ_drain = {drainRate.toFixed(2)}
           </span>
         </div>
         <div className="grid grid-cols-3 gap-1.5 text-[11px]">
@@ -128,9 +134,9 @@ export function KssCalibrationPanel({
         <div className="mb-2 flex items-center justify-between">
           <span className="flex items-center gap-1.5 text-xs font-bold text-white">
             <Brain className="h-4 w-4 text-purple-400" />
-            2 秒 KSS 打卡（4维 EKF 同步校准）
+            2 秒主观 KSS（5×5 Joseph EKF）
           </span>
-          <span className="text-[10px] text-slate-400">自动校准 φ / t₁/₂ / κ_drain</span>
+          <span className="text-[10px] text-slate-400">全协方差联动更新</span>
         </div>
 
         <div className="grid grid-cols-3 gap-1.5">
@@ -139,14 +145,21 @@ export function KssCalibrationPanel({
               key={item.score}
               type="button"
               onClick={() => onSubmitKss(probeTime, item.score, drainFeedback)}
-              className={`flex flex-col items-center rounded-lg border px-2 py-1.5 transition hover:brightness-125 active:scale-95 cursor-pointer ${item.color}`}
+              className={`flex flex-col items-center rounded-lg border px-2 py-1 transition hover:brightness-125 active:scale-95 cursor-pointer ${item.color}`}
             >
               <span className="text-xs font-bold tabular-nums">{item.score} 级</span>
-              <span className="text-[10px] opacity-90">{item.short}</span>
+              <span className="text-[9.5px] opacity-90">{item.short}</span>
             </button>
           ))}
         </div>
       </div>
+
+      {/* 15s Objective Mini-PVT Anchor */}
+      <MiniPvtWidget
+        probeTime={probeTime}
+        lastResult={lastPvtResult}
+        onSubmitPvt={onSubmitPvt}
+      />
 
       {/* Convergence Trajectory */}
       <div className="rounded-xl border border-cyan-500/25 bg-slate-950/75 p-3">
@@ -156,18 +169,17 @@ export function KssCalibrationPanel({
             95% 预测置信区间收敛轨迹
           </span>
           <span className="text-[10px] text-emerald-300 tabular-nums">
-            {uncertainty.kssCheckIns.length} 次在线校准
+            KSS {uncertainty.kssCheckIns.length} · PVT {uncertainty.pvtCheckIns?.length ?? 0}
           </span>
         </div>
         <CalibrationConvergenceViz history={uncertainty.uncertaintyHistory} />
       </div>
 
       {latest && (
-        <div className="flex items-start gap-2 rounded-lg border border-emerald-500/30 bg-emerald-950/25 p-2.5 text-[11px] text-emerald-200">
+        <div className="flex items-start gap-2 rounded-lg border border-emerald-500/30 bg-emerald-950/25 p-2 text-[10.5px] text-emerald-200">
           <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
           <div className="tabular-nums">
-            最新校准 ({latest.timestampLabel})：体感 KSS={latest.observedKss}，更新前{' '}
-            {latest.predictedBefore} → 拟合 {latest.predictedAfter}，耗能系数与置信带已同步写入长期记忆。
+            最新 KSS ({latest.timestampLabel})：体感={latest.observedKss}，{latest.predictedBefore} → {latest.predictedAfter}。
           </div>
         </div>
       )}
