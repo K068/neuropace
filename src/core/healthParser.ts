@@ -21,7 +21,22 @@ interface RawSleepSegment {
   source: WearableNightRecord['source'];
 }
 
-function aggregateSegmentsToNights(segments: RawSleepSegment[]): WearableNightRecord[] {
+interface RawHrSample {
+  dateKey: string;
+  hour: number;
+  bpm: number;
+}
+
+interface RawHrvSample {
+  dateKey: string;
+  sdnnMs: number;
+}
+
+function aggregateSegmentsToNights(
+  segments: RawSleepSegment[],
+  hrSamples: RawHrSample[],
+  hrvSamples: RawHrvSample[]
+): WearableNightRecord[] {
   if (segments.length === 0) return [];
   const sorted = [...segments]
     .filter((s) => s.stage !== 'awake' && s.endMs > s.startMs)
@@ -60,18 +75,42 @@ function aggregateSegmentsToNights(segments: RawSleepSegment[]): WearableNightRe
       const bedHour = startDt.getHours() + startDt.getMinutes() / 60;
       const wakeDt = new Date(maxEnd);
       const wakeHour = wakeDt.getHours() + wakeDt.getMinutes() / 60;
+      const dateKey = wakeDt.toISOString().slice(0, 10);
 
       const hasStageDetail = deepHrs > 0 || remHrs > 0;
       const deepRatio = hasStageDetail ? clamp(deepHrs / denom, 0.05, 0.45) : 0.19;
       const remRatio = hasStageDetail ? clamp(remHrs / denom, 0.05, 0.4) : 0.21;
 
+      // 匹配同一日期夜间 (00:00-07:30) 心率最低谷时刻
+      const nightHrs = hrSamples.filter(
+        (h) => h.dateKey === dateKey && h.hour >= 0 && h.hour <= 7.5
+      );
+      let hrNadirHour: number | undefined;
+      if (nightHrs.length > 0) {
+        let minBpm = Infinity;
+        for (const h of nightHrs) {
+          if (h.bpm < minBpm) {
+            minBpm = h.bpm;
+            hrNadirHour = Number(h.hour.toFixed(2));
+          }
+        }
+      }
+
+      const nightHrvs = hrvSamples.filter((v) => v.dateKey === dateKey);
+      const hrvSdnnMs =
+        nightHrvs.length > 0
+          ? Math.round(nightHrvs.reduce((s, v) => s + v.sdnnMs, 0) / nightHrvs.length)
+          : undefined;
+
       return {
-        date: wakeDt.toISOString().slice(0, 10),
+        date: dateKey,
         bedHour: Number(bedHour.toFixed(2)),
         wakeHour: Number(wakeHour.toFixed(2)),
         durationHours: Number(clamp(totalHrs, 1.5, 14).toFixed(2)),
         deepRatio: Number(deepRatio.toFixed(3)),
         remRatio: Number(remRatio.toFixed(3)),
+        hrNadirHour,
+        hrvSdnnMs,
         source: cluster[0].source,
       };
     })
@@ -80,12 +119,14 @@ function aggregateSegmentsToNights(segments: RawSleepSegment[]): WearableNightRe
 }
 
 /**
- * 可复用的增量 XML 分块扫描状态机（零 DOMParser，支持任意大小的流式数据）
+ * 单遍流式扫描 State Machine：同步抽取 SleepAnalysis、HeartRate（夜间最低谷）与 HRV SDNN
  */
 export function createAppleHealthXmlStreamScanner() {
   const segments: RawSleepSegment[] = [];
+  const hrSamples: RawHrSample[] = [];
+  const hrvSamples: RawHrvSample[] = [];
   const recordRegex =
-    /<Record\s+([^>]*?)type="HKCategoryTypeIdentifierSleepAnalysis"([^>]*?)\/?>/g;
+    /<Record\s+([^>]*?)type="(HKCategoryTypeIdentifierSleepAnalysis|HKQuantityTypeIdentifierHeartRate|HKQuantityTypeIdentifierHeartRateVariabilitySDNN)"([^>]*?)\/?>/g;
   let tail = '';
 
   return {
@@ -110,31 +151,54 @@ export function createAppleHealthXmlStreamScanner() {
       let match: RegExpExecArray | null;
       while ((match = recordRegex.exec(processable)) !== null) {
         const tag = match[0];
+        const type = match[2];
         const val = extractAttr(tag, 'value') ?? '';
         const startStr = extractAttr(tag, 'startDate');
         const endStr = extractAttr(tag, 'endDate');
-        if (!startStr || !endStr) continue;
+        if (!startStr) continue;
 
         const startMs = parseAppleDateToMs(startStr);
-        const endMs = parseAppleDateToMs(endStr);
-        if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs <= startMs) continue;
+        if (Number.isNaN(startMs)) continue;
 
-        let stage: RawSleepSegment['stage'] = 'core';
-        if (val.includes('Deep')) stage = 'deep';
-        else if (val.includes('REM')) stage = 'rem';
-        else if (val.includes('Awake')) stage = 'awake';
-        else if (val.includes('InBed')) continue;
+        if (type === 'HKCategoryTypeIdentifierSleepAnalysis') {
+          if (!endStr) continue;
+          const endMs = parseAppleDateToMs(endStr);
+          if (Number.isNaN(endMs) || endMs <= startMs) continue;
 
-        segments.push({
-          startMs,
-          endMs,
-          stage,
-          source: 'Apple Health',
-        });
+          let stage: RawSleepSegment['stage'] = 'core';
+          if (val.includes('Deep')) stage = 'deep';
+          else if (val.includes('REM')) stage = 'rem';
+          else if (val.includes('Awake')) stage = 'awake';
+          else if (val.includes('InBed')) continue;
+
+          segments.push({
+            startMs,
+            endMs,
+            stage,
+            source: 'Apple Health',
+          });
+        } else if (type === 'HKQuantityTypeIdentifierHeartRate') {
+          const bpm = Number(val);
+          if (!Number.isFinite(bpm) || bpm < 30 || bpm > 210) continue;
+          const dt = new Date(startMs);
+          hrSamples.push({
+            dateKey: dt.toISOString().slice(0, 10),
+            hour: dt.getHours() + dt.getMinutes() / 60,
+            bpm,
+          });
+        } else if (type === 'HKQuantityTypeIdentifierHeartRateVariabilitySDNN') {
+          const sdnnMs = Number(val);
+          if (!Number.isFinite(sdnnMs) || sdnnMs < 5 || sdnnMs > 250) continue;
+          const dt = new Date(startMs);
+          hrvSamples.push({
+            dateKey: dt.toISOString().slice(0, 10),
+            sdnnMs,
+          });
+        }
       }
     },
     finish(): WearableNightRecord[] {
-      return aggregateSegmentsToNights(segments);
+      return aggregateSegmentsToNights(segments, hrSamples, hrvSamples);
     },
   };
 }
@@ -145,9 +209,6 @@ export function parseAppleHealthXmlChunks(chunks: string[]): WearableNightRecord
   return scanner.finish();
 }
 
-/**
- * 流式解压 Apple Health export.zip (Uint8Array 分块推进 fflate Unzip) 并直连 XML 扫描器
- */
 export async function parseAppleHealthZipBytes(
   bytes: Uint8Array,
   onProgress?: (pct: number) => void
@@ -182,9 +243,6 @@ export async function parseAppleHealthZipBytes(
   return scanner.finish();
 }
 
-/**
- * 解析小米运动健康 CSV / 通用睡眠 CSV
- */
 export function parseSleepCsvText(csvText: string): WearableNightRecord[] {
   const lines = csvText
     .split(/\r?\n/)
@@ -239,9 +297,6 @@ export function parseSleepCsvText(csvText: string): WearableNightRecord[] {
   return records;
 }
 
-/**
- * 解析华为健康 / 标准 JSON 睡眠数据
- */
 export function parseSleepJsonText(jsonText: string): WearableNightRecord[] {
   const parsed = JSON.parse(jsonText) as unknown;
   const list = Array.isArray(parsed)
@@ -269,15 +324,14 @@ export function parseSleepJsonText(jsonText: string): WearableNightRecord[] {
         durationHours: Number(clamp(durationHours, 2, 13).toFixed(2)),
         deepRatio: Number(clamp(deepRatio, 0.05, 0.45).toFixed(3)),
         remRatio: Number(clamp(remRatio, 0.05, 0.4).toFixed(3)),
+        hrNadirHour: obj.hrNadirHour !== undefined ? Number(obj.hrNadirHour) : undefined,
+        hrvSdnnMs: obj.hrvSdnnMs !== undefined ? Number(obj.hrvSdnnMs) : undefined,
         source: (obj.source as WearableNightRecord['source']) ?? '华为运动健康',
       };
     })
     .filter((r): r is WearableNightRecord => r !== null);
 }
 
-/**
- * 浏览器端侧分块流式读取器 (支持 export.zip 直拖 / Apple XML / 小米 CSV / 华为 JSON)
- */
 export async function parseHealthFileStream(
   file: File,
   onProgress?: (pct: number) => void
@@ -382,47 +436,47 @@ export const BUILTIN_WEARABLE_PROFILES: Record<
 > = {
   cramming: {
     name: 'DDL 熬夜重度咖啡型',
-    badge: '深睡偏低 13% · 恢复慢',
-    description: '近5晚凌晨2:00-3:00入睡、深睡占比偏低 (τ_d 偏长)，高度易受夜间咖啡因反噬',
+    badge: '深睡 13% · HRV 34ms',
+    description: '近5晚凌晨2点后入睡、深睡偏低且 HRV 偏低 (τ_d 偏长)，高度易受夜间反噬',
     records: [
-      { date: '2026-11-25', bedHour: 2.1, wakeHour: 7.5, durationHours: 5.4, deepRatio: 0.13, remRatio: 0.18, source: 'Apple Health' },
-      { date: '2026-11-26', bedHour: 2.6, wakeHour: 7.4, durationHours: 4.8, deepRatio: 0.11, remRatio: 0.17, source: 'Apple Health' },
-      { date: '2026-11-27', bedHour: 1.9, wakeHour: 7.8, durationHours: 5.9, deepRatio: 0.14, remRatio: 0.19, source: 'Apple Health' },
-      { date: '2026-11-28', bedHour: 2.8, wakeHour: 8.1, durationHours: 5.3, deepRatio: 0.12, remRatio: 0.16, source: 'Apple Health' },
-      { date: '2026-11-29', bedHour: 2.4, wakeHour: 7.6, durationHours: 5.2, deepRatio: 0.13, remRatio: 0.18, source: 'Apple Health' },
+      { date: '2026-11-25', bedHour: 2.1, wakeHour: 7.5, durationHours: 5.4, deepRatio: 0.13, remRatio: 0.18, hrNadirHour: 4.9, hrvSdnnMs: 35, source: 'Apple Health' },
+      { date: '2026-11-26', bedHour: 2.6, wakeHour: 7.4, durationHours: 4.8, deepRatio: 0.11, remRatio: 0.17, hrNadirHour: 5.1, hrvSdnnMs: 32, source: 'Apple Health' },
+      { date: '2026-11-27', bedHour: 1.9, wakeHour: 7.8, durationHours: 5.9, deepRatio: 0.14, remRatio: 0.19, hrNadirHour: 4.7, hrvSdnnMs: 36, source: 'Apple Health' },
+      { date: '2026-11-28', bedHour: 2.8, wakeHour: 8.1, durationHours: 5.3, deepRatio: 0.12, remRatio: 0.16, hrNadirHour: 5.0, hrvSdnnMs: 33, source: 'Apple Health' },
+      { date: '2026-11-29', bedHour: 2.4, wakeHour: 7.6, durationHours: 5.2, deepRatio: 0.13, remRatio: 0.18, hrNadirHour: 4.8, hrvSdnnMs: 34, source: 'Apple Health' },
     ],
   },
   commuter: {
     name: '晚睡早起睡眠债型',
-    badge: '工作日缺觉 · 周末补觉',
-    description: '内源性夜猫节律被迫早八打卡，工作日深睡尚可但累积严重睡眠债',
+    badge: '早八遮蔽 · 缺觉债',
+    description: '内源性夜猫节律被迫早八打卡，HR 最低谷仍停留在凌晨 04:40 左右',
     records: [
-      { date: '2026-11-25', bedHour: 1.4, wakeHour: 7.1, durationHours: 5.7, deepRatio: 0.19, remRatio: 0.21, source: '小米运动健康' },
-      { date: '2026-11-26', bedHour: 1.5, wakeHour: 7.0, durationHours: 5.5, deepRatio: 0.18, remRatio: 0.2, source: '小米运动健康' },
-      { date: '2026-11-27', bedHour: 1.3, wakeHour: 7.2, durationHours: 5.9, deepRatio: 0.2, remRatio: 0.22, source: '小米运动健康' },
-      { date: '2026-11-28', bedHour: 1.8, wakeHour: 10.2, durationHours: 8.4, deepRatio: 0.21, remRatio: 0.23, source: '小米运动健康' },
-      { date: '2026-11-29', bedHour: 1.6, wakeHour: 9.8, durationHours: 8.2, deepRatio: 0.2, remRatio: 0.22, source: '小米运动健康' },
+      { date: '2026-11-25', bedHour: 1.4, wakeHour: 7.1, durationHours: 5.7, deepRatio: 0.19, remRatio: 0.21, hrNadirHour: 4.6, hrvSdnnMs: 46, source: '小米运动健康' },
+      { date: '2026-11-26', bedHour: 1.5, wakeHour: 7.0, durationHours: 5.5, deepRatio: 0.18, remRatio: 0.2, hrNadirHour: 4.7, hrvSdnnMs: 44, source: '小米运动健康' },
+      { date: '2026-11-27', bedHour: 1.3, wakeHour: 7.2, durationHours: 5.9, deepRatio: 0.2, remRatio: 0.22, hrNadirHour: 4.5, hrvSdnnMs: 47, source: '小米运动健康' },
+      { date: '2026-11-28', bedHour: 1.8, wakeHour: 10.2, durationHours: 8.4, deepRatio: 0.21, remRatio: 0.23, hrNadirHour: 4.8, hrvSdnnMs: 53, source: '小米运动健康' },
+      { date: '2026-11-29', bedHour: 1.6, wakeHour: 9.8, durationHours: 8.2, deepRatio: 0.2, remRatio: 0.22, hrNadirHour: 4.7, hrvSdnnMs: 52, source: '小米运动健康' },
     ],
   },
   lark: {
     name: '规律早鸟高效型',
-    badge: '深睡+REM 46% · 快恢复',
-    description: '23:15前入睡、深睡与REM结构饱满，昼夜节律相位超前，上午算力充沛',
+    badge: '深睡 46% · HRV 64ms',
+    description: '23:15前入睡、深睡与REM结构饱满且 HRV 充沛，昼夜相位超前',
     records: [
-      { date: '2026-11-25', bedHour: 23.2, wakeHour: 6.8, durationHours: 7.6, deepRatio: 0.24, remRatio: 0.23, source: '华为运动健康' },
-      { date: '2026-11-26', bedHour: 23.0, wakeHour: 6.7, durationHours: 7.7, deepRatio: 0.25, remRatio: 0.22, source: '华为运动健康' },
-      { date: '2026-11-27', bedHour: 23.4, wakeHour: 6.9, durationHours: 7.5, deepRatio: 0.23, remRatio: 0.24, source: '华为运动健康' },
-      { date: '2026-11-28', bedHour: 23.1, wakeHour: 7.0, durationHours: 7.9, deepRatio: 0.24, remRatio: 0.23, source: '华为运动健康' },
-      { date: '2026-11-29', bedHour: 23.3, wakeHour: 6.8, durationHours: 7.5, deepRatio: 0.24, remRatio: 0.22, source: '华为运动健康' },
+      { date: '2026-11-25', bedHour: 23.2, wakeHour: 6.8, durationHours: 7.6, deepRatio: 0.24, remRatio: 0.23, hrNadirHour: 3.1, hrvSdnnMs: 65, source: '华为运动健康' },
+      { date: '2026-11-26', bedHour: 23.0, wakeHour: 6.7, durationHours: 7.7, deepRatio: 0.25, remRatio: 0.22, hrNadirHour: 3.0, hrvSdnnMs: 66, source: '华为运动健康' },
+      { date: '2026-11-27', bedHour: 23.4, wakeHour: 6.9, durationHours: 7.5, deepRatio: 0.23, remRatio: 0.24, hrNadirHour: 3.2, hrvSdnnMs: 62, source: '华为运动健康' },
+      { date: '2026-11-28', bedHour: 23.1, wakeHour: 7.0, durationHours: 7.9, deepRatio: 0.24, remRatio: 0.23, hrNadirHour: 3.1, hrvSdnnMs: 64, source: '华为运动健康' },
+      { date: '2026-11-29', bedHour: 23.3, wakeHour: 6.8, durationHours: 7.5, deepRatio: 0.24, remRatio: 0.22, hrNadirHour: 3.2, hrvSdnnMs: 63, source: '华为运动健康' },
     ],
   },
 };
 
 export function generateSampleAppleHealthXml(): string {
   const nights = [
-    { d2: '2026-11-27', b: '01:40:00', c1: '02:55:00', d: '04:05:00', r: '05:35:00', e: '07:20:00' },
-    { d2: '2026-11-28', b: '02:10:00', c1: '03:20:00', d: '04:15:00', r: '05:40:00', e: '07:35:00' },
-    { d2: '2026-11-29', b: '01:50:00', c1: '03:10:00', d: '04:20:00', r: '05:55:00', e: '07:45:00' },
+    { d2: '2026-11-27', b: '01:40:00', c1: '02:55:00', d: '04:05:00', r: '05:35:00', e: '07:20:00', nadir: '04:30:00', bpm: 51, hrv: 42 },
+    { d2: '2026-11-28', b: '02:10:00', c1: '03:20:00', d: '04:15:00', r: '05:40:00', e: '07:35:00', nadir: '04:45:00', bpm: 49, hrv: 39 },
+    { d2: '2026-11-29', b: '01:50:00', c1: '03:10:00', d: '04:20:00', r: '05:55:00', e: '07:45:00', nadir: '04:35:00', bpm: 50, hrv: 41 },
   ];
 
   const rows = nights
@@ -430,7 +484,10 @@ export function generateSampleAppleHealthXml(): string {
       (n) => `  <Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Apple Watch" value="HKCategoryValueSleepAnalysisAsleepCore" startDate="${n.d2} ${n.b} +0800" endDate="${n.d2} ${n.c1} +0800"/>
   <Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Apple Watch" value="HKCategoryValueSleepAnalysisAsleepDeep" startDate="${n.d2} ${n.c1} +0800" endDate="${n.d2} ${n.d} +0800"/>
   <Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Apple Watch" value="HKCategoryValueSleepAnalysisAsleepREM" startDate="${n.d2} ${n.d} +0800" endDate="${n.d2} ${n.r} +0800"/>
-  <Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Apple Watch" value="HKCategoryValueSleepAnalysisAsleepCore" startDate="${n.d2} ${n.r} +0800" endDate="${n.d2} ${n.e} +0800"/>`
+  <Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Apple Watch" value="HKCategoryValueSleepAnalysisAsleepCore" startDate="${n.d2} ${n.r} +0800" endDate="${n.d2} ${n.e} +0800"/>
+  <Record type="HKQuantityTypeIdentifierHeartRate" sourceName="Apple Watch" unit="count/min" value="62" startDate="${n.d2} ${n.b} +0800" endDate="${n.d2} ${n.b} +0800"/>
+  <Record type="HKQuantityTypeIdentifierHeartRate" sourceName="Apple Watch" unit="count/min" value="${n.bpm}" startDate="${n.d2} ${n.nadir} +0800" endDate="${n.d2} ${n.nadir} +0800"/>
+  <Record type="HKQuantityTypeIdentifierHeartRateVariabilitySDNN" sourceName="Apple Watch" unit="ms" value="${n.hrv}" startDate="${n.d2} ${n.nadir} +0800" endDate="${n.d2} ${n.nadir} +0800"/>`
     )
     .join('\n');
 

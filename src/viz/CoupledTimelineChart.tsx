@@ -900,6 +900,11 @@ export function CoupledTimelineChart({
               {hoverPoint.caffeineMgL.toFixed(1)} mg/L / {hoverPoint.modulatorDelta >= 0 ? '+' : ''}
               {(hoverPoint.modulatorDelta * 100).toFixed(0)}%
             </span>
+            <span className="text-slate-300">慢性债 L / 节律振幅 R_C:</span>
+            <span className="text-right font-semibold text-white">
+              {hoverPoint.chronicDebtL >= 0 ? '+' : ''}
+              {(hoverPoint.chronicDebtL * 100).toFixed(1)}% / {hoverPoint.circadianAmplitude.toFixed(2)}
+            </span>
             <span className="text-slate-300">预测 KSS / PRC偏移:</span>
             <span className="text-right font-semibold text-white">
               {hoverPoint.predictedKss.toFixed(1)} / {hoverPoint.phaseShiftHours >= 0 ? '+' : ''}

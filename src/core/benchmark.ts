@@ -52,6 +52,9 @@ export function runMonteCarloBenchmark(
       sleepQuality: clamp(sampleGaussian(rng, 0.96, 0.08), 0.76, 1.12),
       sensitivity: clamp(sampleGaussian(rng, 1.02, 0.14), 0.75, 1.35),
       drainRate: clamp(sampleGaussian(rng, 1.02, 0.16), 0.65, 1.45),
+      circadianAmplitude: clamp(sampleGaussian(rng, 0.98, 0.08), 0.75, 1.15),
+      chronicDebtL: clamp(sampleGaussian(rng, 0.04, 0.04), -0.05, 0.16),
+      forgettingRate: 1.0,
       weightKg: clamp(sampleGaussian(rng, 64, 9), 48, 92),
     };
 

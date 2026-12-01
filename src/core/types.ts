@@ -1,5 +1,5 @@
 export interface ChronotypeParams {
-  /** 昼夜节律最低谷相位 (小时, 0-24, 如 4.5 代表 04:30) */
+  /** 昼夜节律最低谷相位 ψ (小时, 0-24, 如 4.5 代表 04:30) */
   phi: number;
   /** 清醒时稳态睡眠压力累积时间常数 τ_i (小时, 默认 18.2) */
   tauI: number;
@@ -9,13 +9,21 @@ export interface ChronotypeParams {
   halfLife: number;
   /** 基础深睡恢复效率 q_base (0.6-1.2, 默认 1.0) */
   sleepQuality: number;
-  /** 睡眠剥夺敏感度系数 (0.7-1.4, 默认 1.0) */
+  /** 睡眠剥夺敏感度系数 s_dep (0.7-1.4, 默认 1.0) */
   sensitivity: number;
-  /** 个体认知耗能系数 κ_drain (0.55-1.65, 由体感 KSS 动态自适应校准) */
+  /** 个体认知耗能系数 κ_drain (0.55-1.65, 由体感 KSS/PVT 动态自适应校准) */
   drainRate: number;
+  /** Hannay 2D 节律极限环振幅 R_C ∈ [0.45, 1.25] (默认 1.0) */
+  circadianAmplitude: number;
+  /** McCauley 慢稳态慢性睡眠债基线 L(0) ∈ [-0.15, 0.45] (负值代表存觉缓冲) */
+  chronicDebtL: number;
+  /** FSRS 个体遗忘速率倍率 (0.75-1.35, 默认 1.0) */
+  forgettingRate: number;
   /** 体重 (kg, 用于估算分布容积 V_d = 0.6 * weightKg) */
   weightKg: number;
 }
+
+export type SubjectiveDrainFeedback = 'lighter' | 'normal' | 'heavier';
 
 export interface KssObservation {
   id: string;
@@ -27,7 +35,15 @@ export interface KssObservation {
   timestampLabel: string;
 }
 
-export type SubjectiveDrainFeedback = 'lighter' | 'normal' | 'heavier';
+export interface PvtObservation {
+  id: string;
+  time: number;
+  meanRtMs: number;
+  lapses: number;
+  equivalentKss: number;
+  blindSpotDetected: boolean;
+  timestampLabel: string;
+}
 
 export interface UncertaintyStep {
   label: string;
@@ -40,9 +56,12 @@ export interface ParameterUncertainty {
   sigmaTauD: number;
   sigmaSensitivity: number;
   sigmaDrainRate: number;
-  /** 0=默认先验, 1=冷启动, 2=穿戴设备, 3=KSS在线贝叶斯 */
+  /** 5×5 全协方差矩阵 [phi, halfLife, tauD, drainRate, sensitivity] (行优先 25 维) */
+  cov5x5?: number[];
+  /** 0=默认先验, 1=冷启动, 2=穿戴设备, 3=KSS/PVT在线贝叶斯 */
   stage: 0 | 1 | 2 | 3;
   kssCheckIns: KssObservation[];
+  pvtCheckIns?: PvtObservation[];
   uncertaintyHistory: UncertaintyStep[];
 }
 
@@ -77,13 +96,9 @@ export interface EnergyModulatorEvent {
   kind: ModulatorKind;
   time: number;
   label: string;
-  /** 咖啡因剂量 (mg) */
   mg?: number;
-  /** 咖啡因细分类型 (兼容旧卡片) */
   caffeineType?: CaffeineType;
-  /** 小睡或光照持续时间 (分钟) */
   durationMin?: number;
-  /** 事件强度 (0.5 - 1.5, 默认 1.0) */
   intensity?: number;
 }
 
@@ -92,13 +107,10 @@ export interface EffortBlock {
   start: number;
   end: number;
   label?: string;
-  /** 通用精力投入负荷强度 (0.4 - 1.6, 不区分具体任务类型) */
   intensity: number;
-  /** 是否计入 FSRS 记忆巩固通道 (默认 true) */
   memoryCoupled?: boolean;
 }
 
-/** 兼容旧版命名 */
 export type ReviewSession = {
   id: string;
   start: number;
@@ -113,9 +125,7 @@ export interface SimulationConfig {
   sleepBlocks: SleepBlock[];
   modulators?: EnergyModulatorEvent[];
   effortBlocks?: EffortBlock[];
-  /** 兼容旧入参 */
   caffeineDoses?: CaffeineDose[];
-  /** 兼容旧入参 */
   reviewSessions?: ReviewSession[];
   examTime: number;
   durationHours?: number;
@@ -130,23 +140,18 @@ export interface TimelinePoint {
   processS: number;
   processC: number;
   caffeineMgL: number;
-  /** 认知疲劳储量 F(t) ∈ [0, 0.45] */
   fatigueF: number;
-  /** 多维精力调节净增益 Δ_mod(t) */
+  /** McCauley 慢稳态慢性睡眠债 L(t) ∈ [-0.15, 0.45] */
+  chronicDebtL: number;
+  /** Hannay 2D 昼夜节律动态振幅 R_C(t) */
+  circadianAmplitude: number;
   modulatorDelta: number;
-  /** 光照PRC诱导昼夜相位偏移 (小时) */
   phaseShiftHours: number;
-  /** 认知算力 A(t), 0-100 */
   alertness: number;
-  /** 95% 置信下界, 0-100 */
   alertnessLow: number;
-  /** 95% 置信上界, 0-100 */
   alertnessHigh: number;
-  /** 预测 KSS 嗜睡分 (1-9) */
   predictedKss: number;
-  /** FSRS 知识留存率 R(t), 0-100 */
   retention: number;
-  /** 当前编码效率 η(A), 0-100 */
   encodingEfficiency: number;
   isSleeping: boolean;
   isReviewing: boolean;
@@ -171,6 +176,8 @@ export interface SimulationResult {
   avgEncodingEfficiency: number;
   deepSleepEfficiency: number;
   peakFatiguePct: number;
+  endChronicDebtL: number;
+  minAmplitude: number;
   netPhaseShiftHours: number;
   crashMinutes: number;
   totalCaffeineMg: number;
@@ -185,6 +192,10 @@ export interface WearableNightRecord {
   durationHours: number;
   deepRatio: number;
   remRatio: number;
+  /** 从 Apple Health 心率流提取的夜间最低心率时刻 (0-24h, 去遮蔽节律锚点) */
+  hrNadirHour?: number;
+  /** 夜间静息 HRV SDNN 均值 (ms) */
+  hrvSdnnMs?: number;
   source: 'Apple Health' | '小米运动健康' | '华为运动健康' | '样本预设';
 }
 
@@ -193,13 +204,9 @@ export interface ColdStartInput {
   workWakeHour: number;
   freeBedHour: number;
   freeWakeHour: number;
-  /** rMEQ 5题分值 (4-25) */
   rMeqScore: number;
-  /** 每日咖啡因习惯杯数 (0, 1, 2, 3+) */
   dailyCups: number;
-  /** 下午喝咖啡是否影响夜间入睡 (0-2) */
   afternoonDisturbance: 0 | 1 | 2;
-  /** 是否容易心悸/焦虑 (0-2) */
   jitterSensitivity: 0 | 1 | 2;
 }
 
@@ -234,12 +241,14 @@ export interface RhythmEpoch {
   id: string;
   dayIndex: number;
   timestamp: string;
-  source: 'prior' | 'cold_start' | 'wearable' | 'kss' | 'daily_sync';
+  source: 'prior' | 'cold_start' | 'wearable' | 'kss' | 'pvt' | 'daily_sync';
   summary: string;
   phi: number;
   halfLife: number;
   tauD: number;
   drainRate: number;
+  chronicDebtL: number;
+  circadianAmplitude: number;
   bandHalfWidth: number;
   maturityScore: number;
 }
@@ -249,6 +258,7 @@ export interface RhythmMemoryStore {
   totalDays: number;
   totalObservations: number;
   maturityScore: number;
+  socialJetlagHours?: number;
   params: ChronotypeParams;
   uncertainty: ParameterUncertainty;
   epochs: RhythmEpoch[];

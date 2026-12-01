@@ -1,3 +1,4 @@
+import { circularDiffHours, wrap24 } from './ekf';
 import { evaluateModulatorsAt } from './modulators';
 import type {
   CaffeineDose,
@@ -32,9 +33,6 @@ export function findActiveEffortIntensity(t: number, effortBlocks: EffortBlock[]
   return maxInt;
 }
 
-/**
- * 口服一室模型多剂量咖啡因血药浓度 C(t) [mg/L]
- */
 export function computeCaffeineMgL(
   t: number,
   doses: CaffeineDose[],
@@ -65,9 +63,6 @@ export function computeCaffeineMgL(
   return total;
 }
 
-/**
- * 双谐波昼夜节律过程 Process C(t) ∈ [-1, 1]
- */
 export function computeProcessC(t: number, phi: number): number {
   const omega = (2 * Math.PI) / 24;
   const h1 = 0.8 * Math.cos(omega * (t - (phi + 12)));
@@ -75,9 +70,6 @@ export function computeProcessC(t: number, phi: number): number {
   return h1 + h2;
 }
 
-/**
- * UMP 乘法式腺苷拮抗药效学调制因子 M_caf
- */
 export function computeCaffeineMaskFactor(caffeineMgL: number): number {
   if (caffeineMgL <= 0) return 1.0;
   const ec50 = 2.0;
@@ -87,9 +79,6 @@ export function computeCaffeineMaskFactor(caffeineMgL: number): number {
   return 1.0 - (0.52 * cPow) / (ePow + cPow);
 }
 
-/**
- * 综合睡眠恢复效率 (受咖啡因残留与蓝光/运动/应激调制)
- */
 export function computeEffectiveSleepQuality(
   baseQuality: number,
   caffeineMgL: number,
@@ -104,6 +93,8 @@ export interface AlertnessSeriesOutput {
   processC: number[];
   caffeineMgL: number[];
   fatigueF: number[];
+  chronicDebtL: number[];
+  circadianAmplitude: number[];
   modulatorDelta: number[];
   phaseShiftHours: number[];
   sleepQualityMult: number[];
@@ -127,6 +118,8 @@ export function computeAlertnessSeries(
   const processC = new Array<number>(steps);
   const caffeineMgL = new Array<number>(steps);
   const fatigueF = new Array<number>(steps);
+  const chronicDebtL = new Array<number>(steps);
+  const circadianAmplitude = new Array<number>(steps);
   const modulatorDelta = new Array<number>(steps);
   const phaseShiftHours = new Array<number>(steps);
   const sleepQualityMult = new Array<number>(steps);
@@ -136,22 +129,28 @@ export function computeAlertnessSeries(
 
   let s = clamp(initialS, 0.05, 0.98);
   let f = 0.04;
+  let lDebt = clamp(params.chronicDebtL ?? 0, -0.15, 0.45);
+  let rc = clamp(params.circadianAmplitude ?? 1.0, 0.45, 1.25);
 
   for (let i = 0; i < steps; i++) {
     const t = Number((i * dt).toFixed(4));
+    const hourOfDay = wrap24(t);
     const mod = evaluateModulatorsAt(t, modulators, params);
     const isMainSleep = isTimeInBlocks(t, sleepBlocks);
     const isSleep = isMainSleep || mod.isNapping;
     const effortInt = isSleep ? 0 : findActiveEffortIntensity(t, effortBlocks);
 
-    const cVal = computeProcessC(t, params.phi + mod.phaseShiftHours);
+    const effectivePhi = wrap24(params.phi + mod.phaseShiftHours);
+    const cVal = rc * computeProcessC(t, effectivePhi);
     const mCaf = computeCaffeineMaskFactor(mod.caffeineMgL);
     const sEff = s * mCaf;
+    // McCauley 慢稳态慢性睡眠债 L(t) 叠加至有效稳态压力
+    const sTotal = sEff + 0.65 * lDebt;
 
     const rawDrive =
       0.52 +
       0.36 * cVal -
-      0.85 * (sEff - 0.4) * params.sensitivity -
+      0.85 * (sTotal - 0.4) * params.sensitivity -
       0.95 * f +
       mod.acuteDelta;
     const alertness = 0.05 + 0.93 / (1 + Math.exp(-4.2 * (rawDrive - 0.48)));
@@ -162,6 +161,8 @@ export function computeAlertnessSeries(
     processC[i] = cVal;
     caffeineMgL[i] = mod.caffeineMgL;
     fatigueF[i] = f;
+    chronicDebtL[i] = lDebt;
+    circadianAmplitude[i] = rc;
     modulatorDelta[i] = mod.acuteDelta;
     phaseShiftHours[i] = mod.phaseShiftHours;
     sleepQualityMult[i] = mod.sleepQualityMult;
@@ -170,6 +171,9 @@ export function computeAlertnessSeries(
     sleeping[i] = isMainSleep;
 
     if (i < steps - 1) {
+      const distFromBioNadir = Math.abs(circularDiffHours(hourOfDay, effectivePhi));
+      const inBioNight = distFromBioNadir < 3.5;
+
       if (isSleep) {
         const qEff = Math.max(
           0.35,
@@ -178,6 +182,16 @@ export function computeAlertnessSeries(
         const tauDEff = params.tauD / qEff;
         s = 0.05 + (s - 0.05) * Math.exp(-dt / tauDEff);
         f = f * Math.exp(-dt / 0.85);
+        // 慢时间尺度恢复 (8h 正常睡眠刚好平衡 16h 清醒积累)
+        lDebt = clamp(
+          lDebt - 0.0044 * qEff * (1 + lDebt * 0.6) * dt,
+          -0.15,
+          0.45
+        );
+        if (inBioNight) {
+          // 顺应生物钟的夜间睡眠略微修复极限环振幅 R_C
+          rc = clamp(rc + 0.008 * (1.08 - rc) * dt, 0.45, 1.25);
+        }
       } else {
         const effortLoad = effortInt * params.drainRate * mod.drainMult;
         const tauIEff = params.tauI / (1 + 0.14 * effortLoad);
@@ -186,6 +200,18 @@ export function computeAlertnessSeries(
           f = clamp(f + 0.042 * effortLoad * dt, 0, 0.45);
         } else {
           f = f * Math.exp(-dt / 2.2);
+        }
+        lDebt = clamp(
+          lDebt + 0.0022 * (1 + 0.12 * effortLoad) * (1 - lDebt / 0.55) * dt,
+          -0.15,
+          0.45
+        );
+        // 夜间生物低谷期仍清醒或强光/蓝光抑制会衰减昼夜节律振幅 R_C
+        if (inBioNight) {
+          rc = clamp(rc - 0.015 * (rc - 0.55) * dt, 0.45, 1.25);
+        } else if (mod.phaseShiftHours < -0.05) {
+          // 晨间强光锚点巩固节律振幅
+          rc = clamp(rc + 0.006 * (1.12 - rc) * dt, 0.45, 1.25);
         }
       }
     }
@@ -197,6 +223,8 @@ export function computeAlertnessSeries(
     processC,
     caffeineMgL,
     fatigueF,
+    chronicDebtL,
+    circadianAmplitude,
     modulatorDelta,
     phaseShiftHours,
     sleepQualityMult,
@@ -206,9 +234,6 @@ export function computeAlertnessSeries(
   };
 }
 
-/**
- * Sigma-point 参数不确定性传播 (纳入 phi, halfLife, tauD, sensitivity, drainRate 5维不确定度)
- */
 export function computeConfidenceBand(
   params: ChronotypeParams,
   uncertainty: ParameterUncertainty | undefined,
@@ -239,8 +264,8 @@ export function computeConfidenceBand(
 
   const sigmaDrain = uncertainty.sigmaDrainRate ?? 0.24;
   const perturbations: ChronotypeParams[] = [
-    { ...params, phi: params.phi - 1.96 * uncertainty.sigmaPhi },
-    { ...params, phi: params.phi + 1.96 * uncertainty.sigmaPhi },
+    { ...params, phi: wrap24(params.phi - 1.96 * uncertainty.sigmaPhi) },
+    { ...params, phi: wrap24(params.phi + 1.96 * uncertainty.sigmaPhi) },
     {
       ...params,
       halfLife: clamp(params.halfLife - 1.96 * uncertainty.sigmaHalfLife, 2.0, 12.0),
