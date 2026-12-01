@@ -1,27 +1,31 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  type CoffeeEventMock,
+  type ResolvedCoffeeEvent,
+  type ResolvedSleepWindow,
   type TimelinePointMock,
-  type WindowBlockMock,
-  formatDayClock,
   formatHourClock,
 } from './mockData';
 
 interface CoupledChartProps {
   points: TimelinePointMock[];
-  baselinePoints: TimelinePointMock[];
-  sleepWindows: WindowBlockMock[];
-  studyWindows: WindowBlockMock[];
-  coffeeEvents: CoffeeEventMock[];
-  cutoffHour: number;
-  examHour: number;
-  stopLossEnabled: boolean;
-  onDragCoffeeHour: (newHourOfDay: number) => void;
+  populationPoints: TimelinePointMock[];
+  sleepWindows: ResolvedSleepWindow[];
+  coffeeEvents: ResolvedCoffeeEvent[];
+  cutoffHours: [number, number, number];
+  keyHour: number;
+  keyMomentEnergy: number;
+  selectedDay: 0 | 1 | 2;
+  selectedCoffeeId: string | null;
+  highlightRange: [number, number] | null;
+  onHoverPoint: (pt: TimelinePointMock | null) => void;
+  onSelectDay: (dayIndex: 0 | 1 | 2) => void;
+  onSelectCoffee: (id: string, dayIndex: 0 | 1 | 2) => void;
+  onDragCoffeeHour: (id: string, newLocalHour: number) => void;
 }
 
-const VIEW_W = 920;
-const VIEW_H = 336;
-const PAD = { top: 36, right: 24, bottom: 44, left: 44 };
+const VIEW_W = 960;
+const VIEW_H = 264;
+const PAD = { top: 32, right: 20, bottom: 40, left: 42 };
 const PLOT_W = VIEW_W - PAD.left - PAD.right;
 const PLOT_H = VIEW_H - PAD.top - PAD.bottom;
 
@@ -35,29 +39,33 @@ function yOf(val: number): number {
 
 function buildSmoothPath(pts: Array<{ x: number; y: number }>): string {
   if (pts.length === 0) return '';
-  let d = `M ${pts[0].x.toFixed(2)} ${pts[0].y.toFixed(2)}`;
+  let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
   for (let i = 1; i < pts.length; i++) {
     const prev = pts[i - 1];
     const curr = pts[i];
     const mx = (prev.x + curr.x) / 2;
     const my = (prev.y + curr.y) / 2;
-    if (i === 1) {
-      d += ` L ${mx.toFixed(2)} ${my.toFixed(2)}`;
-    } else {
-      d += ` Q ${prev.x.toFixed(2)} ${prev.y.toFixed(2)} ${mx.toFixed(2)} ${my.toFixed(2)}`;
-    }
+    d +=
+      i === 1
+        ? ` L ${mx.toFixed(1)} ${my.toFixed(1)}`
+        : ` Q ${prev.x.toFixed(1)} ${prev.y.toFixed(1)} ${mx.toFixed(1)} ${my.toFixed(1)}`;
   }
   const last = pts[pts.length - 1];
-  d += ` L ${last.x.toFixed(2)} ${last.y.toFixed(2)}`;
-  return d;
+  return `${d} L ${last.x.toFixed(1)} ${last.y.toFixed(1)}`;
+}
+
+function buildAreaPath(pts: Array<{ x: number; y: number }>): string {
+  if (pts.length === 0) return '';
+  const baseY = yOf(0).toFixed(1);
+  return `${buildSmoothPath(pts)} L ${pts[pts.length - 1].x.toFixed(1)} ${baseY} L ${pts[0].x.toFixed(1)} ${baseY} Z`;
 }
 
 function buildBandPath(points: TimelinePointMock[]): string {
   if (points.length === 0) return '';
-  const up = points.map((p) => `${xOf(p.t).toFixed(2)},${yOf(p.alertnessHigh).toFixed(2)}`);
+  const up = points.map((p) => `${xOf(p.t).toFixed(1)},${yOf(p.alertnessHigh).toFixed(1)}`);
   const lo = [...points]
     .reverse()
-    .map((p) => `${xOf(p.t).toFixed(2)},${yOf(p.alertnessLow).toFixed(2)}`);
+    .map((p) => `${xOf(p.t).toFixed(1)},${yOf(p.alertnessLow).toFixed(1)}`);
   return `M ${up.join(' L ')} L ${lo.join(' L ')} Z`;
 }
 
@@ -72,34 +80,31 @@ function useAnimatedPoints(target: TimelinePointMock[], immediate: boolean): Tim
       setRendered(target);
       return;
     }
-
     const from = currentRef.current;
     const start = performance.now();
-    const duration = 300;
-
     const tick = (now: number) => {
-      const p = Math.min(1, (now - start) / duration);
-      const eased = 1 - Math.pow(1 - p, 3);
+      const p = Math.min(1, (now - start) / 280);
+      const e = 1 - Math.pow(1 - p, 3);
       const next = target.map((tp, idx) => {
         const fp = from[idx];
         return {
           ...tp,
-          alertness: fp.alertness + (tp.alertness - fp.alertness) * eased,
-          alertnessLow: fp.alertnessLow + (tp.alertnessLow - fp.alertnessLow) * eased,
-          alertnessHigh: fp.alertnessHigh + (tp.alertnessHigh - fp.alertnessHigh) * eased,
-          retention: fp.retention + (tp.retention - fp.retention) * eased,
+          alertness: fp.alertness + (tp.alertness - fp.alertness) * e,
+          alertnessLow: fp.alertnessLow + (tp.alertnessLow - fp.alertnessLow) * e,
+          alertnessHigh: fp.alertnessHigh + (tp.alertnessHigh - fp.alertnessHigh) * e,
+          focus: fp.focus + (tp.focus - fp.focus) * e,
+          caffeineMg: fp.caffeineMg + (tp.caffeineMg - fp.caffeineMg) * e,
+          caffeineMgL: fp.caffeineMgL + (tp.caffeineMgL - fp.caffeineMgL) * e,
         };
       });
       currentRef.current = next;
       setRendered(next);
-      if (p < 1) {
-        rafRef.current = requestAnimationFrame(tick);
-      } else {
+      if (p < 1) rafRef.current = requestAnimationFrame(tick);
+      else {
         currentRef.current = target;
         setRendered(target);
       }
     };
-
     rafRef.current = requestAnimationFrame(tick);
     return () => {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
@@ -111,56 +116,117 @@ function useAnimatedPoints(target: TimelinePointMock[], immediate: boolean): Tim
 
 export function CoupledChart({
   points,
-  baselinePoints,
+  populationPoints,
   sleepWindows,
-  studyWindows,
   coffeeEvents,
-  cutoffHour,
-  examHour,
-  stopLossEnabled,
+  cutoffHours,
+  keyHour,
+  keyMomentEnergy,
+  selectedDay,
+  selectedCoffeeId,
+  highlightRange,
+  onHoverPoint,
+  onSelectDay,
+  onSelectCoffee,
   onDragCoffeeHour,
 }: CoupledChartProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
-  const [draggingDay, setDraggingDay] = useState<number | null>(null);
+  const [draggingEvent, setDraggingEvent] = useState<{ id: string; dayIndex: 0 | 1 | 2 } | null>(
+    null
+  );
 
-  const animated = useAnimatedPoints(points, draggingDay !== null);
+  const animated = useAnimatedPoints(points, draggingEvent !== null);
 
-  const energyPath = useMemo(
-    () => buildSmoothPath(animated.map((p) => ({ x: xOf(p.t), y: yOf(p.alertness) }))),
+  const energyCoords = useMemo(
+    () => animated.map((p) => ({ x: xOf(p.t), y: yOf(p.alertness) })),
     [animated]
   );
 
-  const memoryPath = useMemo(
-    () => buildSmoothPath(animated.map((p) => ({ x: xOf(p.t), y: yOf(p.retention) }))),
+  const energyPath = useMemo(() => buildSmoothPath(energyCoords), [energyCoords]);
+  const energyArea = useMemo(() => buildAreaPath(energyCoords), [energyCoords]);
+  const focusPath = useMemo(
+    () => buildSmoothPath(animated.map((p) => ({ x: xOf(p.t), y: yOf(p.focus) }))),
     [animated]
   );
-
-  const baselinePath = useMemo(
-    () => buildSmoothPath(baselinePoints.map((p) => ({ x: xOf(p.t), y: yOf(p.alertness) }))),
-    [baselinePoints]
+  const caffeinePath = useMemo(
+    () =>
+      buildSmoothPath(
+        animated.map((p) => ({ x: xOf(p.t), y: yOf(Math.min(100, p.caffeineMgL * 14)) }))
+      ),
+    [animated]
   );
-
+  const populationPath = useMemo(
+    () => buildSmoothPath(populationPoints.map((p) => ({ x: xOf(p.t), y: yOf(p.alertness) }))),
+    [populationPoints]
+  );
   const bandPath = useMemo(() => buildBandPath(animated), [animated]);
 
   const crashSpans = useMemo(() => {
-    const spans: Array<{ start: number; end: number }> = [];
+    const spans: Array<[number, number]> = [];
     let s: number | null = null;
     for (const p of points) {
       if (p.isCrash && s === null) s = p.t;
       else if (!p.isCrash && s !== null) {
-        spans.push({ start: s, end: p.t });
+        spans.push([s, p.t]);
         s = null;
       }
     }
-    if (s !== null) spans.push({ start: s, end: 72 });
+    if (s !== null) spans.push([s, 72]);
     return spans;
   }, [points]);
 
-  const examPt = useMemo(() => {
-    const idx = Math.min(animated.length - 1, Math.max(0, Math.round(examHour / 0.5)));
+  const keyPt = useMemo(() => {
+    const idx = Math.min(animated.length - 1, Math.max(0, Math.round(keyHour / 0.5)));
     return animated[idx];
-  }, [animated, examHour]);
+  }, [animated, keyHour]);
+
+  const rulerHours = useMemo(() => {
+    const arr: number[] = [];
+    for (let hr = 0; hr <= 72; hr += 2) arr.push(hr);
+    return arr;
+  }, []);
+
+  const axisY = PAD.top + PLOT_H;
+
+  // 2D Anti-collision layout for all coffee pills across all 3 days (zero overlap guaranteed)
+  const placedCoffees = useMemo(() => {
+    const boxes: Array<{ x: number; y: number; w: number; h: number }> = [];
+    const pillW = 86;
+    const pillH = 19;
+    const minY = PAD.top + 28;
+    const maxY = axisY - 16;
+
+    return coffeeEvents.map((ev) => {
+      const cx = xOf(ev.absHour);
+      const ptIdx = Math.min(animated.length - 1, Math.max(0, Math.round(ev.absHour / 0.5)));
+      const cy = yOf(animated[ptIdx]?.alertness ?? 65);
+      const pillX = Math.max(PAD.left + pillW / 2 + 2, Math.min(VIEW_W - PAD.right - pillW / 2 - 2, cx));
+      let pillY = Math.max(minY, Math.min(maxY, cy < PAD.top + 48 ? cy + 22 : cy - 21));
+
+      const collides = (x: number, y: number) =>
+        boxes.some((b) => Math.abs(x - b.x) < pillW + 4 && Math.abs(y - b.y) < pillH + 4);
+
+      if (collides(pillX, pillY)) {
+        const candidates = [
+          pillY + 23,
+          pillY - 23,
+          pillY + 46,
+          pillY - 46,
+          minY + 4,
+          maxY - 4,
+        ].map((v) => Math.max(minY, Math.min(maxY, v)));
+        for (const cand of candidates) {
+          if (!collides(pillX, cand)) {
+            pillY = cand;
+            break;
+          }
+        }
+      }
+      boxes.push({ x: pillX, y: pillY, w: pillW, h: pillH });
+      return { ev, cx, cy, pillX, pillY };
+    });
+  }, [coffeeEvents, animated, axisY]);
 
   const clientToHour = (clientX: number): number => {
     const svg = svgRef.current;
@@ -172,403 +238,493 @@ export function CoupledChart({
 
   const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const hour = clientToHour(e.clientX);
-    if (draggingDay !== null) {
-      const dayOffset = (draggingDay - 1) * 24;
-      const local = Math.max(8, Math.min(23.5, Math.round((hour - dayOffset) * 2) / 2));
-      onDragCoffeeHour(local);
+    if (draggingEvent !== null) {
+      const dayOffset = draggingEvent.dayIndex * 24;
+      const local = Math.max(7, Math.min(23.5, Math.round((hour - dayOffset) * 2) / 2));
+      onDragCoffeeHour(draggingEvent.id, local);
       return;
     }
     const idx = Math.round(hour / 0.5);
-    if (idx >= 0 && idx < animated.length) setHoverIdx(idx);
+    if (idx >= 0 && idx < animated.length) {
+      setHoverIdx(idx);
+      onHoverPoint(points[idx]);
+    }
   };
 
   const hoverPt = hoverIdx !== null ? animated[hoverIdx] : null;
   const hoverX = hoverPt ? xOf(hoverPt.t) : 0;
-  const tipLeft = hoverPt ? hoverPt.t > 44 : false;
 
-  const hoverStatusText = (p: TimelinePointMock) => {
-    if (p.isSleeping) return '正在睡觉恢复';
-    if (p.isCrash) return '严重犯困，别硬背';
-    if (p.alertness >= 74) return '脑子很清醒，适合背书';
-    if (p.isStudying) return '正在复习';
-    return '状态平稳';
-  };
+  // Smart positioning of top safety-cutoff marker for the currently selected day (if D1 or D2)
+  const activeCutoffDay: 0 | 1 = selectedDay === 1 ? 1 : 0;
+  const activeCutoffAbs = activeCutoffDay * 24 + cutoffHours[activeCutoffDay];
+  const cutoffX = xOf(activeCutoffAbs);
+  const keyX = xOf(keyHour);
+  const keyPillW = 128;
+  const keyPillLeft = Math.max(
+    PAD.left + 4,
+    Math.min(VIEW_W - PAD.right - keyPillW - 2, keyX - keyPillW / 2)
+  );
+
+  // Prevent safety-cutoff text from ever touching key-moment badge on the top header lane
+  let cutAnchor: 'start' | 'middle' | 'end' = 'middle';
+  let cutDx = 0;
+  if (cutoffX + 54 > keyPillLeft - 6) {
+    cutAnchor = 'end';
+    cutDx = -6;
+  } else if (cutoffX < PAD.left + 58) {
+    cutAnchor = 'start';
+    cutDx = 6;
+  }
 
   return (
-    <div className="select-none">
-      {/* Clean Legend Row */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 text-[13px] text-[#A1A1A6]">
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-          <span className="inline-flex items-center gap-2">
-            <span className="h-[3px] w-4 rounded-full bg-[#2997FF]" />
-            精力状态
-          </span>
-          <span className="inline-flex items-center gap-2">
-            <span className="h-[3px] w-4 rounded-full bg-[#30D158]" />
-            考试记忆保留
-          </span>
-          <span className="inline-flex items-center gap-2">
-            <span className="h-2.5 w-4 rounded-sm bg-[#2997FF]/20" />
-            预测误差范围
-          </span>
-          {stopLossEnabled && (
-            <span className="inline-flex items-center gap-2 text-[#6E6E73]">
-              <span className="w-4 border-t border-dashed border-white/35" />
-              原来熬夜的曲线
-            </span>
-          )}
-        </div>
-        <span className="text-[12px] text-[#6E6E73]">
-          拖动图中的咖啡圆点，看看喝晚了会怎样
-        </span>
-      </div>
+    <div className="relative w-full select-none">
+      <svg
+        ref={svgRef}
+        viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
+        className="block h-auto min-h-[208px] w-full touch-none"
+        onPointerMove={handlePointerMove}
+        onPointerUp={() => setDraggingEvent(null)}
+        onPointerLeave={() => {
+          setHoverIdx(null);
+          setDraggingEvent(null);
+          onHoverPoint(null);
+        }}
+      >
+        <defs>
+          <linearGradient id="np-cobalt-area" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#254EDB" stopOpacity="0.11" />
+            <stop offset="85%" stopColor="#254EDB" stopOpacity="0.01" />
+            <stop offset="100%" stopColor="#254EDB" stopOpacity="0" />
+          </linearGradient>
+          <pattern
+            id="np-sleep-grid"
+            width="8"
+            height="8"
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(45)"
+          >
+            <rect width="8" height="8" fill="rgba(22,22,21,0.032)" />
+            <line x1="0" y1="0" x2="0" y2="8" stroke="rgba(22,22,21,0.06)" strokeWidth="1" />
+          </pattern>
+          <pattern
+            id="np-orange-hatch"
+            width="7"
+            height="7"
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(45)"
+          >
+            <rect width="7" height="7" fill="rgba(255,77,0,0.065)" />
+            <line x1="0" y1="0" x2="0" y2="7" stroke="rgba(255,77,0,0.34)" strokeWidth="1.2" />
+          </pattern>
+        </defs>
 
-      {/* Main SVG Plot */}
-      <div className="relative">
-        <svg
-          ref={svgRef}
-          viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
-          className="block h-auto w-full touch-none"
-          onPointerMove={handlePointerMove}
-          onPointerUp={() => setDraggingDay(null)}
-          onPointerLeave={() => {
-            setHoverIdx(null);
-            setDraggingDay(null);
+        {/* Subtle selected-day tint strip */}
+        <rect
+          x={xOf(selectedDay * 24)}
+          y={PAD.top}
+          width={xOf((selectedDay + 1) * 24) - xOf(selectedDay * 24)}
+          height={PLOT_H}
+          fill="rgba(37,78,219,0.024)"
+        />
+
+        {[0, 25, 50, 75, 100].map((v) => {
+          const y = yOf(v);
+          return (
+            <g key={v}>
+              <line
+                x1={PAD.left}
+                x2={VIEW_W - PAD.right}
+                y1={y}
+                y2={y}
+                stroke={v === 0 ? '#CCC9BE' : '#ECEAE2'}
+              />
+              <text
+                x={PAD.left - 8}
+                y={y + 3.5}
+                textAnchor="end"
+                fill="#8C8980"
+                fontSize={9.5}
+                className="tabular-nums"
+              >
+                {v}
+              </text>
+            </g>
+          );
+        })}
+
+        {[24, 48].map((hr) => (
+          <line
+            key={hr}
+            x1={xOf(hr)}
+            x2={xOf(hr)}
+            y1={PAD.top}
+            y2={axisY}
+            stroke="#DDDAD0"
+            strokeDasharray="2 4"
+          />
+        ))}
+
+        {/* Clickable Per-Night Sleep Blocks */}
+        {sleepWindows.map((w) => {
+          const x1 = xOf(w.start);
+          const x2 = xOf(w.end);
+          const ww = Math.max(6, x2 - x1);
+          const isSelectedNight =
+            (selectedDay === 0 && w.nightIndex === 0) ||
+            (selectedDay >= 1 && w.nightIndex === 1);
+          return (
+            <g
+              key={w.id}
+              style={{ cursor: 'pointer' }}
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelectDay(w.nightIndex);
+              }}
+            >
+              <rect
+                x={x1}
+                y={PAD.top}
+                width={ww}
+                height={PLOT_H}
+                fill={w.isLateCoffeeImpacted ? 'url(#np-orange-hatch)' : 'url(#np-sleep-grid)'}
+              />
+              <rect
+                x={x1}
+                y={PAD.top}
+                width={ww}
+                height={isSelectedNight ? 2.5 : 1.5}
+                fill={
+                  w.isLateCoffeeImpacted
+                    ? '#FF4D00'
+                    : isSelectedNight
+                      ? '#254EDB'
+                      : 'rgba(22,22,21,0.18)'
+                }
+              />
+              <text
+                x={(x1 + x2) / 2}
+                y={PAD.top + 13}
+                textAnchor="middle"
+                fill={w.isLateCoffeeImpacted ? '#CC3D00' : '#6E6C66'}
+                fontSize={9}
+                fontWeight={500}
+                className="tabular-nums"
+              >
+                {w.isLateCoffeeImpacted ? '深睡受扰' : '睡眠'} {w.duration.toFixed(1)}h
+              </text>
+            </g>
+          );
+        })}
+
+        {highlightRange && (
+          <rect
+            x={xOf(highlightRange[0])}
+            y={PAD.top}
+            width={Math.max(4, xOf(highlightRange[1]) - xOf(highlightRange[0]))}
+            height={PLOT_H}
+            fill="rgba(37,78,219,0.085)"
+            stroke="rgba(37,78,219,0.35)"
+            strokeWidth={1}
+          />
+        )}
+
+        {crashSpans.map(([s, e], i) => (
+          <rect
+            key={`cr-${i}`}
+            x={xOf(s)}
+            y={yOf(44)}
+            width={Math.max(4, xOf(e) - xOf(s))}
+            height={yOf(0) - yOf(44)}
+            fill="rgba(255,77,0,0.07)"
+          />
+        ))}
+
+        {/* Active Day Dynamic Personalized Safety Cutoff Line — glides smoothly on metabolism/chronotype change */}
+        <g
+          style={{
+            transform: `translateX(${cutoffX.toFixed(1)}px)`,
+            transition: 'transform 280ms cubic-bezier(0.23, 1, 0.32, 1)',
           }}
         >
-          {/* Minimal Horizontal Reference Lines */}
-          {[0, 50, 100].map((v) => {
-            const y = yOf(v);
-            return (
-              <g key={v}>
-                <line
-                  x1={PAD.left}
-                  x2={VIEW_W - PAD.right}
-                  y1={y}
-                  y2={y}
-                  stroke={v === 0 ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.06)'}
-                />
-                <text
-                  x={PAD.left - 12}
-                  y={y + 4}
-                  textAnchor="end"
-                  fill="#6E6E73"
-                  fontSize={11}
-                  className="tabular-nums"
-                >
-                  {v}%
-                </text>
-              </g>
-            );
-          })}
+          <line
+            x1={0}
+            x2={0}
+            y1={PAD.top}
+            y2={axisY}
+            stroke="#FF4D00"
+            strokeOpacity={0.62}
+            strokeDasharray="3 3"
+          />
+          <text
+            x={cutDx}
+            y={PAD.top - 9}
+            textAnchor={cutAnchor}
+            fill="#FF4D00"
+            fontSize={9.5}
+            fontWeight={600}
+            className="tabular-nums"
+          >
+            专属截止 {formatHourClock(cutoffHours[activeCutoffDay])}
+          </text>
+        </g>
 
-          {/* Sleep Columns */}
-          {sleepWindows.map((w) => {
-            const x1 = xOf(w.start);
-            const x2 = xOf(w.end);
-            return (
-              <g key={w.id}>
-                <rect
-                  x={x1}
-                  y={PAD.top}
-                  width={Math.max(4, x2 - x1)}
-                  height={PLOT_H}
-                  rx={6}
-                  fill="rgba(255, 255, 255, 0.035)"
-                />
-                <text
-                  x={(x1 + x2) / 2}
-                  y={PAD.top + 16}
-                  textAnchor="middle"
-                  fill="#6E6E73"
-                  fontSize={10.5}
-                >
-                  睡觉 {(w.end - w.start).toFixed(1)}h
-                </text>
-              </g>
-            );
-          })}
+        <path d={energyArea} fill="url(#np-cobalt-area)" />
+        <path
+          d={bandPath}
+          fill="rgba(37,78,219,0.08)"
+          stroke="rgba(37,78,219,0.2)"
+          strokeWidth={0.7}
+        />
 
-          {/* Crash Risk Tint */}
-          {crashSpans.map((sp, i) => (
-            <rect
-              key={`cr-${i}`}
-              x={xOf(sp.start)}
-              y={yOf(44)}
-              width={Math.max(4, xOf(sp.end) - xOf(sp.start))}
-              height={yOf(0) - yOf(44)}
-              fill="rgba(255, 69, 58, 0.09)"
-            />
-          ))}
+        {/* Population Average Reference Curve (群体通用均值) */}
+        <path
+          d={populationPath}
+          fill="none"
+          stroke="#B5B2A8"
+          strokeWidth={1.3}
+          strokeDasharray="3 3"
+        />
 
-          {/* Study Windows (quiet green bottom track) */}
-          {studyWindows.map((w) => (
-            <rect
-              key={w.id}
-              x={xOf(w.start)}
-              y={PAD.top + PLOT_H - 6}
-              width={Math.max(8, xOf(w.end) - xOf(w.start))}
-              height={4}
-              rx={2}
-              fill="rgba(48, 209, 88, 0.45)"
-            />
-          ))}
+        <path
+          d={caffeinePath}
+          fill="none"
+          stroke="#FF4D00"
+          strokeOpacity={0.78}
+          strokeWidth={1.35}
+          strokeLinecap="round"
+        />
 
-          {/* Safe Coffee Cutoff Hairline */}
+        <path
+          d={focusPath}
+          fill="none"
+          stroke="#1F7A5C"
+          strokeWidth={1.8}
+          strokeLinecap="round"
+        />
+
+        <path
+          d={energyPath}
+          fill="none"
+          stroke="#254EDB"
+          strokeWidth={2.2}
+          strokeLinecap="round"
+        />
+
+        {/* Key Moment Endpoint Badge (后天 12:00 关键节点) */}
+        {keyPt && (
           <g>
             <line
-              x1={xOf(cutoffHour)}
-              x2={xOf(cutoffHour)}
-              y1={PAD.top + 22}
-              y2={PAD.top + PLOT_H}
-              stroke="rgba(255, 159, 10, 0.38)"
-              strokeDasharray="3 4"
+              x1={keyX}
+              x2={keyX}
+              y1={PAD.top}
+              y2={axisY}
+              stroke="#1F7A5C"
+              strokeOpacity={0.55}
+              strokeWidth={1.2}
             />
-            <text
-              x={xOf(cutoffHour) + 6}
-              y={PAD.top + 32}
-              fill="#D48B28"
-              fontSize={10.5}
-              className="tabular-nums"
-            >
-              最晚喝咖啡 {formatHourClock(cutoffHour)}
-            </text>
+            <circle
+              cx={keyX}
+              cy={yOf(keyPt.alertness)}
+              r={4}
+              fill="#FAF9F6"
+              stroke="#1F7A5C"
+              strokeWidth={2.1}
+            />
+            <g transform={`translate(${keyPillLeft}, ${PAD.top - 24})`}>
+              <rect width={keyPillW} height={19} rx={3} fill="#1F7A5C" />
+              <text
+                x={keyPillW / 2}
+                y={13}
+                textAnchor="middle"
+                fill="#FAF9F6"
+                fontSize={9.5}
+                fontWeight={600}
+                className="tabular-nums"
+              >
+                重要时刻 · 精力 {keyMomentEnergy.toFixed(1)}%
+              </text>
+            </g>
           </g>
+        )}
 
-          {/* Confidence Band */}
-          <path
-            d={bandPath}
-            fill="rgba(41, 151, 255, 0.13)"
-          />
+        {/* Multi-Cup Draggable Coffee Pills with 2D Anti-Collision & Stem Connectors */}
+        {placedCoffees.map(({ ev, cx, cy, pillX, pillY }) => {
+          const isDrag = draggingEvent?.id === ev.id;
+          const isSel = selectedCoffeeId === ev.id;
+          const fillCol = ev.isLate ? '#FF4D00' : isSel ? '#254EDB' : '#161615';
+          const needsStem = Math.abs(pillY - cy) > 23 || Math.abs(pillX - cx) > 6;
 
-          {/* Ghost Baseline when Optimized */}
-          {stopLossEnabled && (
-            <path
-              d={baselinePath}
-              fill="none"
-              stroke="rgba(255, 255, 255, 0.28)"
-              strokeWidth={1.5}
-              strokeDasharray="4 4"
-            />
-          )}
-
-          {/* Memory Retention Curve */}
-          <path
-            d={memoryPath}
-            fill="none"
-            stroke="#30D158"
-            strokeWidth={2.2}
-            strokeLinecap="round"
-          />
-
-          {/* Primary Energy Curve */}
-          <path
-            d={energyPath}
-            fill="none"
-            stroke="#2997FF"
-            strokeWidth={2.6}
-            strokeLinecap="round"
-          />
-
-          {/* Exam Milestone */}
-          {examPt && (
-            <g>
+          return (
+            <g
+              key={ev.id}
+              style={{ cursor: isDrag ? 'grabbing' : 'grab' }}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                (e.target as Element).setPointerCapture?.(e.pointerId);
+                onSelectCoffee(ev.id, ev.dayIndex);
+                setDraggingEvent({ id: ev.id, dayIndex: ev.dayIndex });
+                setHoverIdx(null);
+                onHoverPoint(null);
+              }}
+            >
               <line
-                x1={xOf(examHour)}
-                x2={xOf(examHour)}
+                x1={cx}
+                x2={cx}
                 y1={PAD.top}
-                y2={PAD.top + PLOT_H}
-                stroke="rgba(48, 209, 88, 0.55)"
-                strokeWidth={1.4}
+                y2={axisY}
+                stroke={ev.isLate ? '#FF4D00' : '#254EDB'}
+                strokeOpacity={ev.isLate ? 0.36 : isSel ? 0.32 : 0.16}
+                strokeDasharray="2 3"
+              />
+              {needsStem && (
+                <line
+                  x1={cx}
+                  y1={cy}
+                  x2={pillX}
+                  y2={pillY}
+                  stroke={fillCol}
+                  strokeOpacity={0.55}
+                  strokeWidth={1}
+                />
+              )}
+              <circle cx={cx} cy={cy} r={16} fill="transparent" />
+              <circle
+                cx={cx}
+                cy={cy}
+                r={isDrag ? 10 : isSel ? 8.5 : 6.5}
+                fill={ev.isLate ? 'rgba(255,77,0,0.18)' : 'rgba(37,78,219,0.14)'}
               />
               <circle
-                cx={xOf(examHour)}
-                cy={yOf(examPt.retention)}
-                r={5}
-                fill="#141416"
-                stroke="#30D158"
-                strokeWidth={2.4}
+                cx={cx}
+                cy={cy}
+                r={isDrag ? 5.2 : 4.2}
+                fill="#FAF9F6"
+                stroke={ev.isLate ? '#FF4D00' : '#161615'}
+                strokeWidth={2}
               />
-              <g transform={`translate(${xOf(examHour) - 62}, ${PAD.top - 26})`}>
+              <g transform={`translate(${pillX}, ${pillY})`}>
                 <rect
-                  width={124}
-                  height={22}
-                  rx={11}
-                  fill="#1D1D1F"
-                  stroke="rgba(48, 209, 88, 0.45)"
+                  x={-43}
+                  y={-9.5}
+                  width={86}
+                  height={19}
+                  rx={3}
+                  fill={fillCol}
+                  stroke={isSel ? '#FAF9F6' : 'none'}
+                  strokeWidth={isSel ? 1.2 : 0}
                 />
+                <text x={-34} y={2.8} textAnchor="middle" fill="rgba(255,255,255,0.6)" fontSize={9.5}>
+                  ‹
+                </text>
                 <text
-                  x={62}
-                  y={14.5}
+                  x={0}
+                  y={2.8}
                   textAnchor="middle"
-                  fill="#30D158"
-                  fontSize={11}
+                  fill="#FAF9F6"
+                  fontSize={9}
                   fontWeight={600}
                   className="tabular-nums"
                 >
-                  考试 · 记住 {examPt.retention.toFixed(0)}%
+                  {ev.typeLabel.slice(0, 2)} {formatHourClock(ev.hour)}
+                </text>
+                <text x={34} y={2.8} textAnchor="middle" fill="rgba(255,255,255,0.6)" fontSize={9.5}>
+                  ›
                 </text>
               </g>
             </g>
-          )}
+          );
+        })}
 
-          {/* Draggable Coffee Handles */}
-          {coffeeEvents.map((ev) => {
-            const cx = xOf(ev.hour);
-            const ptIdx = Math.min(animated.length - 1, Math.max(0, Math.round(ev.hour / 0.5)));
-            const cy = yOf(animated[ptIdx]?.alertness ?? 65);
-            const dragging = draggingDay === ev.dayIndex;
-            const ringColor = ev.isLate ? '#FF9F0A' : '#F5F5F7';
-            const labelY = Math.max(PAD.top + 16, cy - 18);
-
-            return (
-              <g
-                key={ev.id}
-                className="cursor-ew-resize"
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  (e.target as Element).setPointerCapture?.(e.pointerId);
-                  setDraggingDay(ev.dayIndex);
-                }}
-              >
-                <line
-                  x1={cx}
-                  x2={cx}
-                  y1={cy}
-                  y2={PAD.top + PLOT_H}
-                  stroke={ev.isLate ? 'rgba(255,159,10,0.4)' : 'rgba(255,255,255,0.2)'}
-                  strokeDasharray="2 3"
-                />
-                <circle cx={cx} cy={cy} r={18} fill="transparent" />
-                {ev.isLate && (
-                  <circle
-                    cx={cx}
-                    cy={cy}
-                    r={dragging ? 13 : 10.5}
-                    fill="rgba(255, 159, 10, 0.16)"
-                  />
-                )}
-                <circle
-                  cx={cx}
-                  cy={cy}
-                  r={dragging ? 7.5 : 6}
-                  fill="#141416"
-                  stroke={ringColor}
-                  strokeWidth={2.4}
-                />
-                <g transform={`translate(${cx}, ${labelY})`}>
-                  <rect
-                    x={-44}
-                    y={-12}
-                    width={88}
-                    height={20}
-                    rx={10}
-                    fill="#1D1D1F"
-                    stroke={ev.isLate ? 'rgba(255, 159, 10, 0.5)' : 'rgba(255, 255, 255, 0.16)'}
-                  />
-                  <text
-                    x={0}
-                    y={1.5}
-                    textAnchor="middle"
-                    fill={ev.isLate ? '#FFB340' : '#F5F5F7'}
-                    fontSize={10.5}
-                    fontWeight={500}
-                    className="tabular-nums"
-                  >
-                    咖啡 {formatHourClock(ev.hour)}
-                  </text>
-                </g>
-              </g>
-            );
-          })}
-
-          {/* Hover Scrubber */}
-          {hoverPt && draggingDay === null && (
-            <g pointerEvents="none">
-              <line
-                x1={hoverX}
-                x2={hoverX}
-                y1={PAD.top}
-                y2={PAD.top + PLOT_H}
-                stroke="rgba(255, 255, 255, 0.28)"
-              />
-              <circle
-                cx={hoverX}
-                cy={yOf(hoverPt.alertness)}
-                r={4.5}
-                fill="#2997FF"
-                stroke="#141416"
-                strokeWidth={2}
-              />
-              <circle
-                cx={hoverX}
-                cy={yOf(hoverPt.retention)}
-                r={4}
-                fill="#30D158"
-                stroke="#141416"
-                strokeWidth={2}
-              />
-            </g>
-          )}
-
-          {/* X Axis Day Labels */}
-          {[
-            { h: 0, text: '第 1 天 00:00', anchor: 'start' as const },
-            { h: 12, text: '中午', anchor: 'middle' as const },
-            { h: 24, text: '第 2 天', anchor: 'middle' as const },
-            { h: 36, text: '中午', anchor: 'middle' as const },
-            { h: 48, text: '第 3 天', anchor: 'middle' as const },
-            { h: 60, text: '考试', anchor: 'middle' as const },
-            { h: 72, text: '结束', anchor: 'end' as const },
-          ].map((tk) => (
-            <text
-              key={tk.h}
-              x={xOf(tk.h)}
-              y={PAD.top + PLOT_H + 24}
-              textAnchor={tk.anchor}
-              fill={tk.h % 24 === 0 || tk.h === 60 ? '#A1A1A6' : '#6E6E73'}
-              fontSize={11.5}
-              className="tabular-nums"
-            >
-              {tk.text}
-            </text>
-          ))}
-        </svg>
-
-        {/* Clean Hover Telemetry Card */}
-        {hoverPt && draggingDay === null && (
-          <div
-            className="pointer-events-none absolute top-3 z-10 w-[196px] rounded-2xl border border-white/[0.12] bg-[#1D1D1F]/95 px-4 py-3 shadow-2xl"
-            style={{
-              left: tipLeft
-                ? `calc(${(hoverX / VIEW_W) * 100}% - 210px)`
-                : `calc(${(hoverX / VIEW_W) * 100}% + 14px)`,
-              transition: 'left 80ms linear',
-            }}
-          >
-            <div className="text-[13px] font-semibold text-[#F5F5F7] tabular-nums">
-              {formatDayClock(hoverPt.t)}
-            </div>
-            <div className="mt-0.5 text-[12px] text-[#A1A1A6]">
-              {hoverStatusText(hoverPt)}
-            </div>
-            <div className="mt-2.5 space-y-1 border-t border-white/[0.08] pt-2 text-[12.5px]">
-              <div className="flex justify-between">
-                <span className="text-[#A1A1A6]">精力状态</span>
-                <span className="font-semibold text-[#2997FF] tabular-nums">
-                  {hoverPt.alertness.toFixed(0)} 分
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-[#A1A1A6]">记忆保留</span>
-                <span className="font-semibold text-[#30D158] tabular-nums">
-                  {hoverPt.retention.toFixed(0)}%
-                </span>
-              </div>
-            </div>
-          </div>
+        {hoverPt && draggingEvent === null && (
+          <g pointerEvents="none">
+            <line
+              x1={hoverX}
+              x2={hoverX}
+              y1={PAD.top}
+              y2={axisY}
+              stroke="#161615"
+              strokeOpacity={0.35}
+              strokeWidth={1}
+            />
+            <circle
+              cx={hoverX}
+              cy={yOf(hoverPt.alertness)}
+              r={3.8}
+              fill="#254EDB"
+              stroke="#FAF9F6"
+              strokeWidth={1.6}
+            />
+            <circle
+              cx={hoverX}
+              cy={yOf(hoverPt.focus)}
+              r={3.3}
+              fill="#1F7A5C"
+              stroke="#FAF9F6"
+              strokeWidth={1.6}
+            />
+          </g>
         )}
-      </div>
+
+        {rulerHours.map((hr) => {
+          const x = xOf(hr);
+          const isDay = hr % 24 === 0;
+          const isMajor = hr % 6 === 0;
+          const tkH = isDay ? 7.5 : isMajor ? 5 : 2.5;
+          return (
+            <g key={hr}>
+              <line
+                x1={x}
+                x2={x}
+                y1={axisY}
+                y2={axisY + tkH}
+                stroke={isDay ? '#4F4E49' : isMajor ? '#9E9B91' : '#CCC9BE'}
+              />
+              {hr % 24 === 12 && (
+                <g
+                  transform={`translate(${x}, ${axisY + 13.5})`}
+                  stroke="#6E6C66"
+                  strokeWidth="1.05"
+                  fill="none"
+                >
+                  <circle cx="0" cy="0" r="2" />
+                  <path d="M0-4.2v1M0 3.2v1M-4.2 0h1M3.2 0h1" />
+                </g>
+              )}
+              {isDay && hr < 72 && (
+                <path
+                  d={`M${x + 1.4} ${axisY + 11}a2.8 2.8 0 1 0 2.5 4.1 2.2 2.2 0 0 1-2.5-4.1Z`}
+                  fill="none"
+                  stroke="#6E6C66"
+                  strokeWidth="1.05"
+                />
+              )}
+              {hr % 12 === 0 && (
+                <text
+                  x={x}
+                  y={axisY + 29}
+                  textAnchor={hr === 0 ? 'start' : hr === 72 ? 'end' : 'middle'}
+                  fill={isDay || hr === 60 ? '#161615' : '#8C8980'}
+                  fontSize={9.5}
+                  fontWeight={isDay || hr === 60 ? 500 : 400}
+                  className="tabular-nums"
+                >
+                  {hr === 0
+                    ? '今天 00:00'
+                    : hr === 24
+                      ? '明天 00:00'
+                      : hr === 48
+                        ? '后天 00:00'
+                        : hr === 72
+                          ? '后天 24:00'
+                          : hr === 60
+                            ? '12:00 关键节点'
+                            : '12:00'}
+                </text>
+              )}
+            </g>
+          );
+        })}
+      </svg>
     </div>
   );
 }
