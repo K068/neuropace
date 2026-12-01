@@ -119,7 +119,13 @@ export function runSimulation(config: SimulationConfig): SimulationResult {
     const a100 = a01 * 100;
     const isSleeping = series.sleeping[i];
     const isReviewing = !isSleeping && isTimeInBlocks(t, memoryBlocks);
-    const qEff = computeEffectiveSleepQuality(config.params.sleepQuality, caf, qMult);
+    const cafSleepSens = config.params.personalProfile?.caffeineSleepSensitivity ?? 1.0;
+    const qEff = computeEffectiveSleepQuality(
+      config.params.sleepQuality,
+      caf,
+      qMult,
+      cafSleepSens
+    );
 
     if (rc < minAmplitude) minAmplitude = rc;
 
@@ -444,6 +450,14 @@ export function createDefaultPreset(): DemoPreset {
       chronicDebtL: 0.06,
       forgettingRate: 1.0,
       weightKg: 65,
+      personalProfile: {
+        subjectiveBiasKss: 0,
+        mealDipGain: 1.0,
+        napEfficiencyGain: 1.0,
+        exerciseGain: 1.0,
+        stressSensitivityGain: 1.0,
+        caffeineSleepSensitivity: 1.0,
+      },
     },
     uncertainty: {
       sigmaPhi: sigmas[0],

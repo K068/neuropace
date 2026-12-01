@@ -17,6 +17,11 @@ import { MODULATOR_CATALOG } from './core/modulators';
 import { computeAverageBandWidth } from './core/physiology';
 import type { BlindSpotAlert, PvtSummary } from './core/pvt';
 import {
+  calibrateFromSelfSleepLog,
+  calibrateWithRichFeelFeedback,
+  updateSubjectiveBiasFromPvt,
+} from './core/personalMemory';
+import {
   type DriftComparisonPoint,
   applyIncrementalEpoch,
   clearRhythmMemory,
@@ -25,6 +30,7 @@ import {
   simulateChronicDebtScenario,
   simulateLongTermPrecipitation,
   simulateScheduleShiftDrift,
+  simulateWatchFreePrecipitation,
 } from './core/rhythmMemory';
 import {
   createDefaultPreset,
@@ -36,8 +42,12 @@ import type {
   ChronotypeParams,
   EffortBlock,
   EnergyModulatorEvent,
+  EventFeelTag,
   ParameterUncertainty,
+  PredictionFeedbackRecord,
+  RhythmEpoch,
   RhythmMemoryStore,
+  SelfSleepLogInput,
   SleepBlock,
   SubjectiveDrainFeedback,
   WearableNightRecord,
@@ -49,6 +59,7 @@ import { EquationsDrawer } from './components/EquationsDrawer';
 import { GuidedTourBar, TOUR_SCENES } from './components/GuidedTourBar';
 import { HeaderBar } from './components/HeaderBar';
 import { KssCalibrationPanel } from './components/KssCalibrationPanel';
+import { PersonalizedMemoryBanner } from './components/PersonalizedMemoryBanner';
 import { RhythmMemoryPanel } from './components/RhythmMemoryPanel';
 import { WearableImportPanel } from './components/WearableImportPanel';
 import { CoupledTimelineChart } from './viz/CoupledTimelineChart';
@@ -328,9 +339,13 @@ export function App() {
   const commitEpoch = (
     nextParams: ChronotypeParams,
     nextUncertainty: ParameterUncertainty,
-    source: 'cold_start' | 'wearable' | 'kss' | 'pvt',
+    source: RhythmEpoch['source'],
     summary: string,
-    daysElapsed = 0
+    daysElapsed = 0,
+    options?: {
+      feedbackRecord?: PredictionFeedbackRecord;
+      usageMode?: 'watch_free' | 'hybrid_wearable';
+    }
   ) => {
     const sim = runSimulation({
       params: nextParams,
@@ -354,6 +369,8 @@ export function App() {
       summary,
       daysElapsed,
       bandHalfWidth: halfWidth,
+      feedbackRecord: options?.feedbackRecord,
+      usageMode: options?.usageMode,
     });
     setMemoryStore(updatedStore);
     setParams(updatedStore.params);
@@ -375,7 +392,8 @@ export function App() {
       calibrated.uncertainty,
       'wearable',
       `穿戴导入 (${records.length} 晚睡眠 + HR/HRV)`,
-      1
+      1,
+      { usageMode: 'hybrid_wearable' }
     );
     if (isStopLossActive) {
       const opt = optimizeDdlSchedule(calibrated.params, examTime, totalStudyHours);
@@ -385,28 +403,50 @@ export function App() {
     }
   };
 
-  const handleSubmitKss = (
+  const handleSubmitRichFeel = (
     time: number,
     kssScore: number,
-    drainFeedback: SubjectiveDrainFeedback
+    drainFeedback: SubjectiveDrainFeedback,
+    eventTag: EventFeelTag = 'none'
   ) => {
-    const updated = calibrateWithKss(
+    const updated = calibrateWithRichFeelFeedback({
       time,
-      kssScore,
+      rawObservedKss: kssScore,
+      drainFeedback,
+      eventTag,
+      currentParams: params,
+      currentUncertainty: uncertainty,
+      sleepBlocks,
+      modulators,
+      timestampLabel: formatSimTime(time),
+      effortBlocks,
+    });
+    commitEpoch(
+      updated.params,
+      updated.uncertainty,
+      eventTag === 'none' ? 'kss' : 'event_feel',
+      updated.summary,
+      0.5,
+      { feedbackRecord: updated.feedbackRecord }
+    );
+  };
+
+  const handleSubmitSelfSleep = (input: SelfSleepLogInput) => {
+    const updated = calibrateFromSelfSleepLog(
+      input,
       params,
       uncertainty,
       sleepBlocks,
       modulators,
-      formatSimTime(time),
-      effortBlocks,
-      drainFeedback
+      effortBlocks
     );
     commitEpoch(
       updated.params,
       updated.uncertainty,
-      'kss',
-      `KSS=${kssScore} 5×5 EKF 校准 (κ_drain=${updated.params.drainRate.toFixed(2)})`,
-      0.5
+      'sleep_self',
+      updated.summary,
+      1,
+      { feedbackRecord: updated.feedbackRecord }
     );
   };
 
@@ -421,17 +461,47 @@ export function App() {
       formatSimTime(time),
       effortBlocks
     );
+    const latestSubj =
+      uncertainty.kssCheckIns[uncertainty.kssCheckIns.length - 1]?.observedKss ??
+      predictedKssAtProbe;
+    const biasUpd = updateSubjectiveBiasFromPvt(
+      updated.params,
+      latestSubj,
+      updated.pvtSummary.equivalentKss,
+      formatSimTime(time)
+    );
     setLastPvtResult({
       summary: updated.pvtSummary,
       blindSpot: updated.blindSpot,
     });
     commitEpoch(
-      updated.params,
+      biasUpd.nextParams,
       updated.uncertainty,
       'pvt',
-      `Mini-PVT ${updated.pvtSummary.meanRtMs}ms 客观校准`,
-      0.5
+      `Mini-PVT ${updated.pvtSummary.meanRtMs}ms · 主观偏移=${biasUpd.nextBias >= 0 ? '+' : ''}${biasUpd.nextBias.toFixed(2)}`,
+      0.5,
+      { feedbackRecord: biasUpd.feedbackRecord }
     );
+  };
+
+  const handleSimulateWatchFree = (days: number) => {
+    setDriftComparison(null);
+    const nextStore = simulateWatchFreePrecipitation(
+      memoryStore,
+      days,
+      sleepBlocks,
+      modulators,
+      effortBlocks
+    );
+    setMemoryStore(nextStore);
+    setParams(nextStore.params);
+    setUncertainty(nextStore.uncertainty);
+    if (isStopLossActive) {
+      const opt = optimizeDdlSchedule(nextStore.params, examTime, totalStudyHours);
+      setSleepBlocks(opt.sleepBlocks);
+      setModulators(opt.modulators);
+      setEffortBlocks(opt.effortBlocks);
+    }
   };
 
   const handleSimulatePrecipitation = (days: number) => {
@@ -623,6 +693,11 @@ export function App() {
           currentBandHalfWidth={currentBandHalfWidth}
           memoryDays={memoryStore.totalDays}
           maturityScore={memoryStore.maturityScore}
+          usageMode={memoryStore.usageMode}
+          latestMae={
+            memoryStore.accuracyHistory?.[memoryStore.accuracyHistory.length - 1]
+              ?.maeAlertness ?? 13.8
+          }
           isTourActive={isTourActive}
           onStartTour={() => {
             setIsTourActive(true);
@@ -664,6 +739,15 @@ export function App() {
         <div className="grid gap-4 lg:grid-cols-12">
           {/* Left 8 cols */}
           <div className="space-y-4 lg:col-span-8">
+            <PersonalizedMemoryBanner
+              memoryStore={memoryStore}
+              currentResult={currentResult}
+              modulators={modulators}
+              onQuickFeedback={handleSubmitRichFeel}
+              onOpenSelfSleepTab={() => setActiveTab('kss')}
+              onOpenMemoryTab={() => setActiveTab('memory')}
+            />
+
             <section className="biotech-instrument rounded-2xl p-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -717,7 +801,7 @@ export function App() {
               {/* 4 OLED Radial Instrument Gauges */}
               <div className="mt-3.5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                 <RadialGauge
-                  label="目标节点留存 R(DDL)"
+                  label="节点脑力留存 (FSRS)"
                   value={currentResult.examRetention}
                   accentColor="#10b981"
                   deltaText={
@@ -797,18 +881,6 @@ export function App() {
               </button>
               <button
                 type="button"
-                onClick={() => setActiveTab('wearable')}
-                className={`flex items-center justify-center gap-1 rounded-lg py-1.5 transition cursor-pointer ${
-                  activeTab === 'wearable'
-                    ? 'bg-indigo-500/20 text-indigo-200 border border-indigo-500/40 shadow-sm'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Watch className="h-3 w-3" />
-                阶2 穿戴
-              </button>
-              <button
-                type="button"
                 onClick={() => setActiveTab('kss')}
                 className={`flex items-center justify-center gap-1 rounded-lg py-1.5 transition cursor-pointer ${
                   activeTab === 'kss'
@@ -817,7 +889,7 @@ export function App() {
                 }`}
               >
                 <Brain className="h-3 w-3" />
-                阶3 体感
+                体感校准
               </button>
               <button
                 type="button"
@@ -829,7 +901,19 @@ export function App() {
                 }`}
               >
                 <Database className="h-3 w-3" />
-                长期记忆
+                产品记忆
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('wearable')}
+                className={`flex items-center justify-center gap-1 rounded-lg py-1.5 transition cursor-pointer ${
+                  activeTab === 'wearable'
+                    ? 'bg-indigo-500/20 text-indigo-200 border border-indigo-500/40 shadow-sm'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Watch className="h-3 w-3" />
+                穿戴(可选)
               </button>
             </div>
 
@@ -866,11 +950,15 @@ export function App() {
                 <KssCalibrationPanel
                   probeTime={probeTime}
                   predictedKssAtProbe={predictedKssAtProbe}
-                  drainRate={params.drainRate}
+                  params={params}
                   uncertainty={uncertainty}
                   lastPvtResult={lastPvtResult}
+                  latestFeedback={
+                    memoryStore.feedbackLogs?.[memoryStore.feedbackLogs.length - 1] ?? null
+                  }
                   onChangeProbeTime={setProbeTime}
-                  onSubmitKss={handleSubmitKss}
+                  onSubmitRichFeel={handleSubmitRichFeel}
+                  onSubmitSelfSleep={handleSubmitSelfSleep}
                   onSubmitPvt={handleSubmitPvt}
                 />
               )}
@@ -879,6 +967,7 @@ export function App() {
                 <RhythmMemoryPanel
                   memoryStore={memoryStore}
                   driftComparison={driftComparison}
+                  onSimulateWatchFree={handleSimulateWatchFree}
                   onSimulatePrecipitation={handleSimulatePrecipitation}
                   onSimulateChronicDebt={handleSimulateChronicDebt}
                   onSimulateScheduleShift={handleSimulateScheduleShift}

@@ -82,9 +82,10 @@ export function computeCaffeineMaskFactor(caffeineMgL: number): number {
 export function computeEffectiveSleepQuality(
   baseQuality: number,
   caffeineMgL: number,
-  modSleepMult = 1.0
+  modSleepMult = 1.0,
+  caffeineSleepSensitivity = 1.0
 ): number {
-  return (baseQuality * modSleepMult) / (1 + 0.35 * Math.max(0, caffeineMgL));
+  return (baseQuality * modSleepMult) / (1 + 0.35 * caffeineSleepSensitivity * Math.max(0, caffeineMgL));
 }
 
 export interface AlertnessSeriesOutput {
@@ -175,9 +176,15 @@ export function computeAlertnessSeries(
       const inBioNight = distFromBioNadir < 3.5;
 
       if (isSleep) {
+        const cafSleepSens = params.personalProfile?.caffeineSleepSensitivity ?? 1.0;
         const qEff = Math.max(
           0.35,
-          computeEffectiveSleepQuality(params.sleepQuality, mod.caffeineMgL, mod.sleepQualityMult)
+          computeEffectiveSleepQuality(
+            params.sleepQuality,
+            mod.caffeineMgL,
+            mod.sleepQualityMult,
+            cafSleepSens
+          )
         );
         const tauDEff = params.tauD / qEff;
         s = 0.05 + (s - 0.05) * Math.exp(-dt / tauDEff);

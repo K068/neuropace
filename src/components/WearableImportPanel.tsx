@@ -90,6 +90,10 @@ export function WearableImportPanel({
 
   return (
     <div className="space-y-3">
+      <div className="rounded-lg border border-indigo-500/30 bg-indigo-950/25 px-3 py-2 text-[10.5px] text-indigo-100">
+        没有智能手表完全不影响使用——NeuroPace 已内置<strong>零手表纯体感 + 晨起自报 + 屏幕 15 秒 Mini-PVT</strong>全闭环；如有手表/手环导出可在此叠加加速收敛。
+      </div>
+
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-cyan-500/25 bg-cyan-950/20 px-3 py-2 text-[10.5px]">
         <span className="inline-flex items-center gap-1.5 font-medium text-cyan-200">
           <Lock className="h-3.5 w-3.5 text-emerald-400" />

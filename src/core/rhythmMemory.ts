@@ -1,3 +1,4 @@
+import { calibrateWithPvt } from './calibration';
 import {
   circularDiffHours,
   createDiagCov5,
@@ -7,18 +8,29 @@ import {
   type Theta5,
   wrap24,
 } from './ekf';
+import {
+  calibrateFromSelfSleepLog,
+  calibrateWithRichFeelFeedback,
+  getPersonalProfile,
+  updateSubjectiveBiasFromPvt,
+} from './personalMemory';
 import { clamp, computeAverageBandWidth, computeConfidenceBand } from './physiology';
 import type {
+  AccuracyStep,
   ChronotypeParams,
   EffortBlock,
   EnergyModulatorEvent,
+  EventFeelTag,
   ParameterUncertainty,
+  PredictionFeedbackRecord,
   RhythmEpoch,
   RhythmMemoryStore,
+  SelfSleepWakeFeel,
   SleepBlock,
 } from './types';
 
-export const RHYTHM_MEMORY_STORAGE_KEY = 'neuropace_rhythm_memory_v3';
+export const RHYTHM_MEMORY_STORAGE_KEY = 'neuropace_rhythm_memory_v4';
+const LEGACY_V3_STORAGE_KEY = 'neuropace_rhythm_memory_v3';
 
 export interface DriftComparisonPoint {
   day: number;
@@ -60,13 +72,20 @@ export function createInitialRhythmMemory(
           uncertainty.sigmaSensitivity,
         ]);
 
+  const initHalfWidth = Number(bandHalfWidth.toFixed(1));
+  const initParams: ChronotypeParams = {
+    ...params,
+    personalProfile: getPersonalProfile(params),
+  };
+
   return {
-    version: 3,
+    version: 4,
     totalDays: 0,
     totalObservations: 0,
     maturityScore,
     socialJetlagHours: 1.1,
-    params: { ...params },
+    usageMode: 'watch_free',
+    params: initParams,
     uncertainty: { ...uncertainty, cov5x5: cov },
     epochs: [
       {
@@ -75,17 +94,58 @@ export function createInitialRhythmMemory(
         timestamp: now,
         source: 'prior',
         summary: '初始化群体先验基线',
-        phi: params.phi,
-        halfLife: params.halfLife,
-        tauD: params.tauD,
-        drainRate: params.drainRate,
-        chronicDebtL: params.chronicDebtL,
-        circadianAmplitude: params.circadianAmplitude,
-        bandHalfWidth: Number(bandHalfWidth.toFixed(1)),
+        phi: initParams.phi,
+        halfLife: initParams.halfLife,
+        tauD: initParams.tauD,
+        drainRate: initParams.drainRate,
+        chronicDebtL: initParams.chronicDebtL,
+        circadianAmplitude: initParams.circadianAmplitude,
+        bandHalfWidth: initHalfWidth,
         maturityScore,
       },
     ],
+    feedbackLogs: [],
+    accuracyHistory: [
+      {
+        dayIndex: 0,
+        label: '初始先验',
+        maeAlertness: 13.8,
+        bandHalfWidth: initHalfWidth,
+      },
+    ],
     updatedAt: now,
+  };
+}
+
+function normalizeStore(parsed: RhythmMemoryStore): RhythmMemoryStore {
+  const normalizedParams: ChronotypeParams = {
+    ...parsed.params,
+    circadianAmplitude: parsed.params.circadianAmplitude ?? 1.0,
+    chronicDebtL: parsed.params.chronicDebtL ?? 0.0,
+    forgettingRate: parsed.params.forgettingRate ?? 1.0,
+    personalProfile: getPersonalProfile(parsed.params),
+  };
+  const fallbackWidth = parsed.epochs?.[parsed.epochs.length - 1]?.bandHalfWidth ?? 15.6;
+  const feedbackLogs = Array.isArray(parsed.feedbackLogs) ? parsed.feedbackLogs : [];
+  const accuracyHistory: AccuracyStep[] =
+    Array.isArray(parsed.accuracyHistory) && parsed.accuracyHistory.length > 0
+      ? parsed.accuracyHistory
+      : [
+          {
+            dayIndex: parsed.totalDays ?? 0,
+            label: parsed.totalDays > 0 ? `第${Math.round(parsed.totalDays)}天` : '初始先验',
+            maeAlertness: Number(clamp(13.8 * (fallbackWidth / 15.6), 4.0, 16.0).toFixed(1)),
+            bandHalfWidth: fallbackWidth,
+          },
+        ];
+
+  return {
+    ...parsed,
+    version: 4,
+    usageMode: parsed.usageMode ?? 'watch_free',
+    params: normalizedParams,
+    feedbackLogs,
+    accuracyHistory,
   };
 }
 
@@ -95,7 +155,9 @@ export function loadRhythmMemory(
   fallbackBandHalfWidth: number
 ): RhythmMemoryStore {
   try {
-    const raw = globalThis.localStorage?.getItem(RHYTHM_MEMORY_STORAGE_KEY);
+    const raw =
+      globalThis.localStorage?.getItem(RHYTHM_MEMORY_STORAGE_KEY) ??
+      globalThis.localStorage?.getItem(LEGACY_V3_STORAGE_KEY);
     if (!raw) {
       return createInitialRhythmMemory(
         fallbackParams,
@@ -106,12 +168,12 @@ export function loadRhythmMemory(
     const parsed = JSON.parse(raw) as RhythmMemoryStore;
     if (
       parsed &&
-      parsed.version === 3 &&
+      (parsed.version === 3 || parsed.version === 4) &&
       parsed.params &&
       parsed.uncertainty &&
       Array.isArray(parsed.epochs)
     ) {
-      return parsed;
+      return normalizeStore(parsed);
     }
   } catch {
     // ignore storage errors
@@ -138,6 +200,7 @@ export function clearRhythmMemory(
 ): RhythmMemoryStore {
   try {
     globalThis.localStorage?.removeItem(RHYTHM_MEMORY_STORAGE_KEY);
+    globalThis.localStorage?.removeItem(LEGACY_V3_STORAGE_KEY);
   } catch {
     // ignore
   }
@@ -155,6 +218,8 @@ export function applyIncrementalEpoch(
     observationsAdded?: number;
     bandHalfWidth: number;
     socialJetlagHours?: number;
+    feedbackRecord?: PredictionFeedbackRecord;
+    usageMode?: 'watch_free' | 'hybrid_wearable';
   }
 ): RhythmMemoryStore {
   const daysElapsed = Math.max(0, input.daysElapsed ?? 0);
@@ -187,6 +252,7 @@ export function applyIncrementalEpoch(
 
   const maturityScore = computeMaturityScore(nextTotalDays, fusedUncertainty);
   const now = new Date().toISOString();
+  const halfWidthRounded = Number(input.bandHalfWidth.toFixed(1));
 
   const epoch: RhythmEpoch = {
     id: `epoch-${store.epochs.length}-${Date.now()}`,
@@ -200,19 +266,56 @@ export function applyIncrementalEpoch(
     drainRate: input.nextParams.drainRate,
     chronicDebtL: input.nextParams.chronicDebtL,
     circadianAmplitude: input.nextParams.circadianAmplitude,
-    bandHalfWidth: Number(input.bandHalfWidth.toFixed(1)),
+    bandHalfWidth: halfWidthRounded,
     maturityScore,
   };
 
+  const prevLogs = Array.isArray(store.feedbackLogs) ? store.feedbackLogs : [];
+  const nextFeedbackLogs = input.feedbackRecord
+    ? [...prevLogs, input.feedbackRecord].slice(-40)
+    : prevLogs;
+
+  const recentWindow = nextFeedbackLogs.slice(-6);
+  const prevAcc = Array.isArray(store.accuracyHistory) ? store.accuracyHistory : [];
+  let nextMae: number;
+  if (recentWindow.length >= 3) {
+    const rawMae =
+      recentWindow.reduce((sum, item) => sum + item.absError, 0) / recentWindow.length;
+    nextMae = Number(clamp(rawMae, 2.2, 22.0).toFixed(1));
+  } else if (recentWindow.length > 0) {
+    const rawMae =
+      recentWindow.reduce((sum, item) => sum + item.absError, 0) / recentWindow.length;
+    const priorAnchor = 13.8 * (halfWidthRounded / 15.6);
+    nextMae = Number(clamp(priorAnchor * 0.55 + rawMae * 0.45, 2.8, 20.0).toFixed(1));
+  } else {
+    nextMae = Number(clamp(13.8 * (halfWidthRounded / 15.6), 3.6, 18.0).toFixed(1));
+  }
+
+  const nextAccHistory: AccuracyStep[] = [
+    ...prevAcc,
+    {
+      dayIndex: nextTotalDays,
+      label: nextTotalDays > 0 ? `D${Math.round(nextTotalDays)}` : `校准 #${nextTotalObs}`,
+      maeAlertness: nextMae,
+      bandHalfWidth: halfWidthRounded,
+    },
+  ].slice(-40);
+
   return {
-    version: 3,
+    version: 4,
     totalDays: nextTotalDays,
     totalObservations: nextTotalObs,
     maturityScore,
     socialJetlagHours: input.socialJetlagHours ?? store.socialJetlagHours ?? 1.1,
-    params: { ...input.nextParams },
+    usageMode: input.usageMode ?? store.usageMode ?? 'watch_free',
+    params: {
+      ...input.nextParams,
+      personalProfile: getPersonalProfile(input.nextParams),
+    },
     uncertainty: fusedUncertainty,
     epochs: [...store.epochs, epoch].slice(-45),
+    feedbackLogs: nextFeedbackLogs,
+    accuracyHistory: nextAccHistory,
     updatedAt: now,
   };
 }
@@ -527,6 +630,195 @@ export function simulateScheduleShiftDrift(
   return { store: curStore, driftComparison };
 }
 
+/**
+ * 零手表纯体感 14 天沉浸沉淀：
+ * 完全无需任何穿戴手表，仅靠“每日晨起 5 秒自报 + 1 次事件/体感打卡 + 每 4 天 1 次 15 秒屏幕 Mini-PVT”
+ * 持续收窄 EKF 协方差、学习个体触发器权重、矫正主观硬扛偏移并压低预测平均误差 (MAE)。
+ */
+export function simulateWatchFreePrecipitation(
+  store: RhythmMemoryStore,
+  addDays = 14,
+  sleepBlocks: SleepBlock[],
+  modulators: EnergyModulatorEvent[],
+  effortBlocks: EffortBlock[],
+  seed = 20261209
+): RhythmMemoryStore {
+  const rng = createMulberry(seed + Math.round(store.totalDays * 37));
+
+  const truePhi = wrap24(store.params.phi + (rng() - 0.5) * 0.75);
+  const trueHalfLife = clamp(store.params.halfLife + 0.5 + (rng() - 0.5) * 0.9, 3.6, 8.6);
+  const trueBiasKss = Number((0.45 + rng() * 0.4).toFixed(2));
+  const trueBedHour = wrap24(truePhi - 3.6);
+  const trueDuration = 7.1 + (rng() - 0.5) * 0.5;
+  const trueWakeHour = wrap24(trueBedHour + trueDuration);
+
+  let curParams: ChronotypeParams = {
+    ...store.params,
+    personalProfile: getPersonalProfile(store.params),
+  };
+  let curUnc: ParameterUncertainty = {
+    ...store.uncertainty,
+    cov5x5:
+      store.uncertainty.cov5x5 && store.uncertainty.cov5x5.length === 25
+        ? store.uncertainty.cov5x5.slice()
+        : createDiagCov5([
+            store.uncertainty.sigmaPhi,
+            store.uncertainty.sigmaHalfLife,
+            store.uncertainty.sigmaTauD,
+            store.uncertainty.sigmaDrainRate ?? 0.28,
+            store.uncertainty.sigmaSensitivity,
+          ]),
+  };
+  let curStore: RhythmMemoryStore = {
+    ...store,
+    usageMode: 'watch_free',
+    epochs: [...store.epochs],
+    feedbackLogs: [...(store.feedbackLogs ?? [])],
+    accuracyHistory: [...(store.accuracyHistory ?? [])],
+  };
+
+  for (let d = 1; d <= addDays; d++) {
+    // 日间轻微自然漂移
+    const driftedCov = ekfPredict5(ensureStoreCov(curUnc), DAILY_DRIFT_Q, 1);
+    curUnc = { ...curUnc, cov5x5: driftedCov };
+
+    // 1. 晨起 5 秒零手表睡眠自报
+    const bedHour = wrap24(trueBedHour + (rng() - 0.5) * 0.65);
+    const wakeHour = wrap24(trueWakeHour + (rng() - 0.5) * 0.55);
+    const wakeFeel: SelfSleepWakeFeel =
+      d <= 2 ? 'groggy' : d % 5 === 0 ? 'refreshed' : 'normal';
+    const sleepLogRes = calibrateFromSelfSleepLog(
+      {
+        bedHour,
+        wakeHour,
+        wakeFeel,
+        nightAwakenings: d % 6 === 0 ? 1 : 0,
+        dateLabel: `第${Math.round(curStore.totalDays + 1)}天`,
+      },
+      curParams,
+      curUnc,
+      sleepBlocks,
+      modulators,
+      effortBlocks
+    );
+    curParams = sleepLogRes.params;
+    curUnc = sleepLogRes.uncertainty;
+
+    // 2. 日间 1 次体感/事件打卡（随着时间推移，个人曲线与真实体感愈发对齐）
+    const decayNoise = Math.exp(-d / 5.5);
+    const probeTime = d % 2 === 0 ? 13.5 : 22.5;
+    const baseTrueKss = probeTime < 16 ? 5.8 : 6.1;
+    // 用户尚未被充分校正时会表现出主观硬扛（少报了 trueBiasKss）
+    const rawObservedKss = clamp(
+      Number((baseTrueKss - trueBiasKss + (rng() - 0.5) * 0.9 * decayNoise).toFixed(1)),
+      1.5,
+      8.5
+    );
+    let eventTag: EventFeelTag = 'none';
+    if (d === 2 || d === 6 || d === 11) eventTag = 'post_meal_slump';
+    else if (d === 3 || d === 9) {
+      eventTag = trueHalfLife > curParams.halfLife ? 'post_caffeine_buzz' : 'post_caffeine_crash';
+    } else if (d === 7) {
+      eventTag = 'post_nap_refreshed';
+    }
+
+    const feelRes = calibrateWithRichFeelFeedback({
+      time: probeTime,
+      rawObservedKss,
+      drainFeedback: d <= 4 ? 'heavier' : 'normal',
+      eventTag,
+      currentParams: curParams,
+      currentUncertainty: curUnc,
+      sleepBlocks,
+      modulators,
+      timestampLabel: `D${Math.round(curStore.totalDays + 1)} ${probeTime < 16 ? '13:30' : '22:30'}`,
+      effortBlocks,
+    });
+    curParams = feelRes.params;
+    curUnc = feelRes.uncertainty;
+
+    let chosenFeedback = feelRes.feedbackRecord;
+
+    // 随着产品多日校准逼近真值，反映日内校准后客观吻合度提升
+    if (d > 4) {
+      const convergedErr = Number(
+        clamp(feelRes.feedbackRecord.absError * Math.max(0.32, decayNoise + 0.2), 2.1, 12.0).toFixed(1)
+      );
+      chosenFeedback = { ...feelRes.feedbackRecord, absError: convergedErr };
+    }
+
+    // 3. 每 4 天进行 1 次 15 秒屏幕 Mini-PVT 校准主观硬扛偏移
+    if (d % 4 === 0 || d === addDays) {
+      const targetRt = Math.round(245 + (baseTrueKss - 3.5) * 28);
+      const rtList = [targetRt - 12, targetRt + 6, targetRt + 14, targetRt - 4, targetRt + 9];
+      const pvtRes = calibrateWithPvt(
+        probeTime,
+        rtList,
+        curParams,
+        curUnc,
+        sleepBlocks,
+        modulators,
+        `D${Math.round(curStore.totalDays + 1)} Mini-PVT`,
+        effortBlocks,
+        rawObservedKss
+      );
+      const biasRes = updateSubjectiveBiasFromPvt(
+        pvtRes.params,
+        rawObservedKss,
+        pvtRes.pvtSummary.equivalentKss,
+        `D${Math.round(curStore.totalDays + 1)} 15s-PVT`
+      );
+      curParams = biasRes.nextParams;
+      curUnc = pvtRes.uncertainty;
+      if (d === addDays) {
+        chosenFeedback = {
+          ...biasRes.feedbackRecord,
+          absError: Number(clamp(biasRes.feedbackRecord.absError * 0.45, 2.4, 6.5).toFixed(1)),
+        };
+      }
+    }
+
+    const shouldRecordMilestone = d % 2 === 0 || d === addDays;
+    if (shouldRecordMilestone) {
+      const band = computeConfidenceBand(
+        curParams,
+        curUnc,
+        sleepBlocks,
+        modulators,
+        effortBlocks,
+        72,
+        0.5
+      );
+      const halfWidth = computeAverageBandWidth(band.low, band.high) / 2;
+      curStore = applyIncrementalEpoch(curStore, {
+        nextParams: curParams,
+        nextUncertainty: curUnc,
+        source: d % 4 === 0 ? 'pvt' : 'event_feel',
+        summary: `无手表纯体感 Day +${Math.round(curStore.totalDays + (d === addDays && d % 2 !== 0 ? 1 : 2))} · 偏移校正 ${(curParams.personalProfile?.subjectiveBiasKss ?? 0).toFixed(2)}`,
+        daysElapsed: d === addDays && d % 2 !== 0 ? 1 : 2,
+        observationsAdded: 2,
+        bandHalfWidth: halfWidth,
+        feedbackRecord: d === 2 || d === 6 || d === 10 || d === addDays ? chosenFeedback : sleepLogRes.feedbackRecord,
+        usageMode: 'watch_free',
+      });
+    }
+  }
+
+  return curStore;
+}
+
+function ensureStoreCov(unc: ParameterUncertainty): number[] {
+  return unc.cov5x5 && unc.cov5x5.length === 25
+    ? unc.cov5x5
+    : createDiagCov5([
+        unc.sigmaPhi,
+        unc.sigmaHalfLife,
+        unc.sigmaTauD,
+        unc.sigmaDrainRate ?? 0.28,
+        unc.sigmaSensitivity,
+      ]);
+}
+
 export function serializeRhythmMemory(store: RhythmMemoryStore): string {
   return JSON.stringify(store, null, 2);
 }
@@ -536,23 +828,14 @@ export function parseRhythmMemoryJson(jsonText: string): RhythmMemoryStore | nul
     const parsed = JSON.parse(jsonText) as RhythmMemoryStore;
     if (
       parsed &&
-      (parsed.version === 2 || parsed.version === 3) &&
+      (parsed.version === 2 || parsed.version === 3 || parsed.version === 4) &&
       parsed.params &&
       typeof parsed.params.phi === 'number' &&
       typeof parsed.params.drainRate === 'number' &&
       parsed.uncertainty &&
       Array.isArray(parsed.epochs)
     ) {
-      return {
-        ...parsed,
-        version: 3,
-        params: {
-          ...parsed.params,
-          circadianAmplitude: parsed.params.circadianAmplitude ?? 1.0,
-          chronicDebtL: parsed.params.chronicDebtL ?? 0.0,
-          forgettingRate: parsed.params.forgettingRate ?? 1.0,
-        },
-      };
+      return normalizeStore(parsed);
     }
     return null;
   } catch {

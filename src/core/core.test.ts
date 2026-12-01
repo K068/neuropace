@@ -24,6 +24,13 @@ import {
 import { computeEncodingEfficiency, fsrsRetrievability } from './memory';
 import { evaluateModulatorsAt } from './modulators';
 import {
+  buildActiveCheckInPrompt,
+  buildProductMemoryInsights,
+  calibrateFromSelfSleepLog,
+  calibrateWithRichFeelFeedback,
+  updateSubjectiveBiasFromPvt,
+} from './personalMemory';
+import {
   computeAlertnessSeries,
   computeAverageBandWidth,
   computeConfidenceBand,
@@ -41,6 +48,7 @@ import {
   simulateChronicDebtScenario,
   simulateLongTermPrecipitation,
   simulateScheduleShiftDrift,
+  simulateWatchFreePrecipitation,
 } from './rhythmMemory';
 import { createDefaultPreset, optimizeDdlSchedule, runSimulation } from './simulator';
 
@@ -413,7 +421,7 @@ describe('NeuroPace First-Principles Core Engine', () => {
     const json = serializeRhythmMemory(shiftedStore);
     const parsed = parseRhythmMemoryJson(json);
     expect(parsed).not.toBeNull();
-    expect(parsed?.version).toBe(3);
+    expect(parsed?.version).toBe(4);
   });
 
   it('parses Apple Health export.zip/XML including HR nadir & HRV SDNN alongside CSV and JSON', async () => {
@@ -453,5 +461,149 @@ describe('NeuroPace First-Principles Core Engine', () => {
     expect(summary.neuropaceCrashRatePct).toBeLessThan(summary.baselineCrashRatePct);
     expect(summary.cohensD).toBeGreaterThan(0.8);
     expect(summary.bins.length).toBe(14);
+  });
+
+  it('zero-watch morning self-sleep log calibrates phi, tauD, chronicDebtL and logs prediction review', () => {
+    const preset = createDefaultPreset();
+    const res = calibrateFromSelfSleepLog(
+      {
+        bedHour: 23.5,
+        wakeHour: 5.5,
+        wakeFeel: 'exhausted',
+        nightAwakenings: 2,
+      },
+      preset.params,
+      preset.uncertainty,
+      preset.sleepBlocks,
+      preset.modulators,
+      preset.effortBlocks
+    );
+    expect(res.durationHours).toBeCloseTo(6.0, 1);
+    expect(res.params.tauD).toBeGreaterThan(preset.params.tauD);
+    expect(res.params.chronicDebtL).toBeGreaterThan(preset.params.chronicDebtL);
+    expect(res.uncertainty.sigmaPhi).toBeLessThan(preset.uncertainty.sigmaPhi);
+    expect(res.feedbackRecord.source).toBe('sleep_self');
+  });
+
+  it('rich event feel tags adapt personal modulator gains and directly shift simulated alertness trajectory', () => {
+    const preset = createDefaultPreset();
+    const baseSeries = computeAlertnessSeries(
+      preset.params,
+      preset.sleepBlocks,
+      preset.modulators,
+      preset.effortBlocks,
+      24,
+      0.25
+    );
+    const lunchIdx = Math.round(13.5 / 0.25);
+
+    const mealLearned = calibrateWithRichFeelFeedback({
+      time: 13.5,
+      rawObservedKss: 7.0,
+      drainFeedback: 'normal',
+      eventTag: 'post_meal_slump',
+      currentParams: preset.params,
+      currentUncertainty: preset.uncertainty,
+      sleepBlocks: preset.sleepBlocks,
+      modulators: preset.modulators,
+      timestampLabel: 'D1 13:30',
+      effortBlocks: preset.effortBlocks,
+    });
+    expect(mealLearned.params.personalProfile?.mealDipGain).toBeGreaterThan(1.1);
+
+    const cafLearned = calibrateWithRichFeelFeedback({
+      time: 23.0,
+      rawObservedKss: 6.5,
+      drainFeedback: 'heavier',
+      eventTag: 'caffeine_insomnia',
+      currentParams: mealLearned.params,
+      currentUncertainty: mealLearned.uncertainty,
+      sleepBlocks: preset.sleepBlocks,
+      modulators: preset.modulators,
+      timestampLabel: 'D1 23:00',
+      effortBlocks: preset.effortBlocks,
+    });
+    expect(cafLearned.params.halfLife).toBeGreaterThan(mealLearned.params.halfLife);
+    expect(cafLearned.params.personalProfile?.caffeineSleepSensitivity).toBeGreaterThan(1.1);
+
+    const postMealSeries = computeAlertnessSeries(
+      {
+        ...preset.params,
+        personalProfile: mealLearned.params.personalProfile,
+      },
+      preset.sleepBlocks,
+      preset.modulators,
+      preset.effortBlocks,
+      24,
+      0.25
+    );
+    expect(postMealSeries.alertness01[lunchIdx]).toBeLessThan(baseSeries.alertness01[lunchIdx]);
+  });
+
+  it('learns subjective bias from Mini-PVT discrepancy and automatically compensates subsequent feel feedback', () => {
+    const preset = createDefaultPreset();
+    const biasRes = updateSubjectiveBiasFromPvt(
+      preset.params,
+      3.0,
+      7.0,
+      'D2 01:00'
+    );
+    expect(biasRes.nextBias).toBeGreaterThan(0.8);
+    expect(biasRes.feedbackRecord.source).toBe('pvt');
+
+    const adjusted = calibrateWithRichFeelFeedback({
+      time: 24.0,
+      rawObservedKss: 4.0,
+      drainFeedback: 'normal',
+      eventTag: 'none',
+      currentParams: biasRes.nextParams,
+      currentUncertainty: preset.uncertainty,
+      sleepBlocks: preset.sleepBlocks,
+      modulators: preset.modulators,
+      timestampLabel: 'D2 00:00',
+      effortBlocks: preset.effortBlocks,
+    });
+    expect(adjusted.appliedBiasCorrection).toBeCloseTo(biasRes.nextBias, 2);
+    const lastKss = adjusted.uncertainty.kssCheckIns[adjusted.uncertainty.kssCheckIns.length - 1];
+    expect(lastKss.observedKss).toBeCloseTo(4.0 + biasRes.nextBias, 1);
+  });
+
+  it('watch-free 14-day precipitation lowers MAE, shrinks bands, and builds natural-language product memory insights', () => {
+    const preset = createDefaultPreset();
+    const initBand = computeConfidenceBand(
+      preset.params,
+      preset.uncertainty,
+      preset.sleepBlocks,
+      preset.modulators,
+      preset.effortBlocks,
+      72,
+      0.5
+    );
+    const w0 = computeAverageBandWidth(initBand.low, initBand.high) / 2;
+    const store0 = createInitialRhythmMemory(preset.params, preset.uncertainty, w0);
+
+    const store14 = simulateWatchFreePrecipitation(
+      store0,
+      14,
+      preset.sleepBlocks,
+      preset.modulators,
+      preset.effortBlocks
+    );
+    expect(store14.usageMode).toBe('watch_free');
+    expect(store14.totalDays).toBe(14);
+    expect(store14.feedbackLogs.length).toBeGreaterThanOrEqual(4);
+    expect(store14.accuracyHistory.length).toBeGreaterThan(2);
+    const firstMae = store14.accuracyHistory[0].maeAlertness;
+    const lastMae = store14.accuracyHistory[store14.accuracyHistory.length - 1].maeAlertness;
+    expect(lastMae).toBeLessThan(firstMae);
+    expect(store14.epochs[store14.epochs.length - 1].bandHalfWidth).toBeLessThan(w0);
+
+    const insights = buildProductMemoryInsights(store14);
+    expect(insights.length).toBeGreaterThanOrEqual(4);
+    expect(insights.every((ins) => ins.adaptationAction.length > 5)).toBe(true);
+
+    const prompt = buildActiveCheckInPrompt(store14, preset.modulators);
+    expect(prompt.question.length).toBeGreaterThan(5);
+    expect(prompt.quickOptions.length).toBeGreaterThanOrEqual(2);
   });
 });

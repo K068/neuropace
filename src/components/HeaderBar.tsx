@@ -16,6 +16,8 @@ interface HeaderBarProps {
   currentBandHalfWidth: number;
   memoryDays: number;
   maturityScore: number;
+  usageMode?: 'watch_free' | 'hybrid_wearable';
+  latestMae?: number;
   isTourActive: boolean;
   onStartTour: () => void;
   onOpenColdStart: () => void;
@@ -38,6 +40,8 @@ export function HeaderBar({
   currentBandHalfWidth,
   memoryDays,
   maturityScore,
+  usageMode = 'watch_free',
+  latestMae = 13.8,
   isTourActive,
   onStartTour,
   onOpenColdStart,
@@ -47,6 +51,7 @@ export function HeaderBar({
   onResetDemo,
 }: HeaderBarProps) {
   const stage = uncertainty.stage;
+  const isWatchFree = usageMode !== 'hybrid_wearable';
 
   return (
     <header className="biotech-instrument rounded-2xl px-4 py-3 md:px-5">
@@ -92,12 +97,12 @@ export function HeaderBar({
           <div
             className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium ${
               stage >= 2
-                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                : 'border-slate-700/80 bg-slate-900/70 text-slate-400'
+                ? 'border-indigo-500/40 bg-indigo-500/15 text-indigo-200'
+                : 'border-cyan-500/25 bg-cyan-950/35 text-cyan-200'
             }`}
           >
-            <span className={`h-1.5 w-1.5 rounded-full ${stage >= 2 ? 'bg-emerald-400' : 'bg-slate-500'}`} />
-            阶2 穿戴
+            <span className={`h-1.5 w-1.5 rounded-full ${stage >= 2 ? 'bg-indigo-400' : 'bg-cyan-400'}`} />
+            {isWatchFree ? '无手表纯体感' : '穿戴已协同'}
           </div>
 
           <div
@@ -108,7 +113,7 @@ export function HeaderBar({
             }`}
           >
             <span className={`h-1.5 w-1.5 rounded-full ${stage >= 3 ? 'bg-emerald-400' : 'bg-slate-500'}`} />
-            阶3 KSS ({uncertainty.kssCheckIns.length})
+            体感 ({uncertainty.kssCheckIns.length})
           </div>
 
           <button
@@ -116,7 +121,7 @@ export function HeaderBar({
             className="flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-950/35 px-2.5 py-1 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/20 tabular-nums cursor-pointer"
           >
             <Database className="h-3 w-3 text-emerald-400" />
-            记忆 {memoryDays.toFixed(0)}天 · {maturityScore.toFixed(0)}%
+            产品记忆 {memoryDays.toFixed(0)}天 · MAE ±{latestMae.toFixed(1)}% · {maturityScore.toFixed(0)}%
           </button>
 
           <div className="flex items-center gap-1 rounded-full border border-cyan-500/30 bg-slate-950/80 px-2.5 py-1 text-[11px] font-semibold text-cyan-200 tabular-nums">

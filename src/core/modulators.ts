@@ -183,6 +183,12 @@ export function evaluateModulatorsAt(
   let sleepQualityMult = 1.0;
   let drainMult = 1.0;
 
+  const prof = params.personalProfile;
+  const mealDipGain = prof?.mealDipGain ?? 1.0;
+  const napEfficiencyGain = prof?.napEfficiencyGain ?? 1.0;
+  const exerciseGain = prof?.exerciseGain ?? 1.0;
+  const stressSensitivityGain = prof?.stressSensitivityGain ?? 1.0;
+
   for (let i = 0; i < events.length; i++) {
     const ev = events[i];
     const intensity = clampVal(ev.intensity ?? 1.0, 0.4, 1.6);
@@ -211,11 +217,14 @@ export function evaluateModulatorsAt(
         const mins = ev.durationMin ?? 20;
         // 30-70分钟区间容易进入深睡后被强行唤醒，产生显著睡眠惰性
         if (mins > 25 && mins < 70) {
-          acuteDelta -= 0.15 * Math.exp(-dtAfter / 0.45);
+          acuteDelta -= (0.15 / napEfficiencyGain) * Math.exp(-dtAfter / 0.45);
         } else if (mins >= 70) {
-          acuteDelta -= 0.045 * Math.exp(-dtAfter / 0.25);
+          acuteDelta -= (0.045 / napEfficiencyGain) * Math.exp(-dtAfter / 0.25);
         } else {
-          acuteDelta -= 0.03 * Math.exp(-dtAfter / 0.2);
+          acuteDelta -= (0.03 / napEfficiencyGain) * Math.exp(-dtAfter / 0.2);
+        }
+        if (dtAfter >= 0.25 && dtAfter <= 3.0) {
+          acuteDelta += 0.06 * (napEfficiencyGain - 1.0) * Math.exp(-(dtAfter - 0.25) / 1.8);
         }
       }
       continue;
@@ -266,8 +275,8 @@ export function evaluateModulatorsAt(
     if (ev.kind === 'heavy_meal') {
       if (t >= ev.time && t - ev.time <= 4.5) {
         const dt = t - ev.time;
-        // 餐后 1.0h 达峰的血糖-迷走神经困倦谷
-        const dip = 0.115 * intensity * (dt / 1.0) * Math.exp(1 - dt / 1.0);
+        // 餐后 1.0h 达峰的血糖-迷走神经困倦谷 (乘以个体 mealDipGain)
+        const dip = 0.115 * intensity * mealDipGain * (dt / 1.0) * Math.exp(1 - dt / 1.0);
         acuteDelta -= dip;
       }
       continue;
@@ -277,11 +286,11 @@ export function evaluateModulatorsAt(
       if (t >= ev.time) {
         const dt = t - ev.time;
         if (dt <= 5.0) {
-          acuteDelta += 0.12 * intensity * Math.exp(-dt / 1.8);
+          acuteDelta += 0.12 * intensity * exerciseGain * Math.exp(-dt / 1.8);
         }
         // 睡前 >2.5h 的有氧运动显著促进后续深睡；睡前 <2h 剧烈运动则略延迟入睡恢复
         if (dt >= 2.5 && dt <= 14.0) {
-          sleepQualityMult *= 1 + 0.07 * intensity;
+          sleepQualityMult *= 1 + 0.07 * intensity * exerciseGain;
         } else if (dt < 2.0) {
           sleepQualityMult *= 1 - 0.09 * intensity;
         }
@@ -295,13 +304,13 @@ export function evaluateModulatorsAt(
         if (dt <= 1.5) {
           acuteDelta += 0.085 * intensity * Math.exp(-dt / 1.0);
         } else if (dt <= 6.5) {
-          acuteDelta -= 0.095 * intensity * Math.exp(-(dt - 1.5) / 2.1);
+          acuteDelta -= 0.095 * intensity * stressSensitivityGain * Math.exp(-(dt - 1.5) / 2.1);
         }
         if (dt <= 4.0) {
-          drainMult *= 1 + 0.25 * intensity;
+          drainMult *= 1 + 0.25 * intensity * stressSensitivityGain;
         }
         if (dt <= 5.5) {
-          sleepQualityMult *= 1 - 0.12 * intensity * Math.exp(-dt / 3.5);
+          sleepQualityMult *= 1 - 0.12 * intensity * stressSensitivityGain * Math.exp(-dt / 3.5);
         }
       }
     }

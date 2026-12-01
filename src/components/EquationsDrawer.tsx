@@ -103,6 +103,14 @@ export function EquationsDrawer({ isOpen, params, onClose }: EquationsDrawerProp
                 displayMode
                 latex={String.raw`\theta = [\psi=${params.phi.toFixed(2)},\; t_{1/2}=${params.halfLife.toFixed(2)},\; \tau_d=${params.tauD.toFixed(2)},\; \kappa=${params.drainRate.toFixed(2)},\; s=${params.sensitivity.toFixed(2)}]`}
               />
+              <MathFormula
+                displayMode
+                latex={String.raw`y_{\text{corr}} = \text{clip}\big(y_{\text{KSS}} + b_{\text{subj}},\,1,\,9\big), \quad b_{\text{subj}}^+ = 0.7\,b_{\text{subj}} + 0.3(\text{KSS}_{\text{PVT}} - \text{KSS}_{\text{subj}})`}
+              />
+              <MathFormula
+                displayMode
+                latex={String.raw`g_k = \text{clip}\big(g_k + \Delta g_{\text{feel}},\,0.4,\,1.8\big), \quad g_k \in \{g_{\text{meal}},\,g_{\text{nap}},\,g_{\text{ex}},\,g_{\text{stress}},\,g_{\text{caf\_sleep}}\}`}
+              />
             </div>
           </div>
         </div>

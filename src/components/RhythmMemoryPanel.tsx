@@ -1,15 +1,22 @@
 import {
   BatteryCharging,
   CalendarClock,
+  CheckCircle2,
   Database,
   Download,
   Flame,
   GitCompare,
+  History,
   RotateCcw,
+  Sliders,
   Sparkles,
   Upload,
 } from 'lucide-react';
 import { useState } from 'react';
+import {
+  buildProductMemoryInsights,
+  getPersonalProfile,
+} from '../core/personalMemory';
 import {
   type DriftComparisonPoint,
   parseRhythmMemoryJson,
@@ -21,6 +28,7 @@ import { RhythmHistoryViz } from '../viz/RhythmHistoryViz';
 interface RhythmMemoryPanelProps {
   memoryStore: RhythmMemoryStore;
   driftComparison?: DriftComparisonPoint[] | null;
+  onSimulateWatchFree: (days: number) => void;
   onSimulatePrecipitation: (days: number) => void;
   onSimulateChronicDebt: (mode: 'restrict_5d' | 'bank_3d') => void;
   onSimulateScheduleShift: () => void;
@@ -29,16 +37,18 @@ interface RhythmMemoryPanelProps {
   onClearMemory: () => void;
 }
 
-function formatHourClock(hour: number): string {
-  const norm = ((hour % 24) + 24) % 24;
-  const hh = Math.floor(norm);
-  const mm = Math.round((norm - hh) * 60) % 60;
-  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
-}
+const TONE_CLASSES: Record<string, string> = {
+  cyan: 'border-cyan-500/30 bg-cyan-950/20 text-cyan-100',
+  amber: 'border-amber-500/30 bg-amber-950/20 text-amber-100',
+  emerald: 'border-emerald-500/30 bg-emerald-950/20 text-emerald-100',
+  purple: 'border-purple-500/30 bg-purple-950/20 text-purple-100',
+  rose: 'border-rose-500/35 bg-rose-950/25 text-rose-100',
+};
 
 export function RhythmMemoryPanel({
   memoryStore,
   driftComparison,
+  onSimulateWatchFree,
   onSimulatePrecipitation,
   onSimulateChronicDebt,
   onSimulateScheduleShift,
@@ -49,13 +59,21 @@ export function RhythmMemoryPanel({
   const [importMsg, setImportMsg] = useState<string | null>(null);
   const {
     params,
-    uncertainty,
     totalDays,
     totalObservations,
     maturityScore,
     socialJetlagHours,
     epochs,
+    feedbackLogs = [],
+    accuracyHistory = [],
   } = memoryStore;
+
+  const profile = getPersonalProfile(params);
+  const insights = buildProductMemoryInsights(memoryStore);
+  const initMae = accuracyHistory[0]?.maeAlertness ?? 13.8;
+  const latestMae = accuracyHistory[accuracyHistory.length - 1]?.maeAlertness ?? 13.8;
+  const isWatchFree = memoryStore.usageMode !== 'hybrid_wearable';
+  const recentLogs = [...feedbackLogs].reverse().slice(0, 5);
 
   const handleExport = () => {
     const json = serializeRhythmMemory(memoryStore);
@@ -63,7 +81,7 @@ export function RhythmMemoryPanel({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `neuropace_rhythm_memory_d${Math.round(totalDays)}.json`;
+    a.download = `neuropace_product_memory_d${Math.round(totalDays)}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -76,20 +94,34 @@ export function RhythmMemoryPanel({
       return;
     }
     onImportMemory(parsed);
-    setImportMsg(`已恢复长期节律记忆：累计 ${parsed.totalDays} 天 · 成熟度 ${parsed.maturityScore}%`);
+    setImportMsg(`已恢复产品个人记忆：累计 ${parsed.totalDays} 天 · 成熟度 ${parsed.maturityScore}%`);
   };
+
+  const sensitivityBars = [
+    { label: '餐后困倦敏感', val: profile.mealDipGain, max: 1.8, color: 'bg-orange-400' },
+    { label: '小睡回血效率', val: profile.napEfficiencyGain, max: 1.6, color: 'bg-indigo-400' },
+    { label: '运动激活收益', val: profile.exerciseGain, max: 1.6, color: 'bg-emerald-400' },
+    { label: '高压应激放大', val: profile.stressSensitivityGain, max: 1.8, color: 'bg-purple-400' },
+    { label: '咖啡因伤深睡', val: profile.caffeineSleepSensitivity, max: 1.8, color: 'bg-amber-400' },
+  ];
 
   return (
     <div className="space-y-3">
-      {/* Maturity Progress Header */}
-      <div className="rounded-xl border border-emerald-500/30 bg-gradient-to-br from-emerald-950/30 via-slate-950/80 to-cyan-950/30 p-3">
-        <div className="mb-1.5 flex items-center justify-between">
+      {/* Product Memory Maturity & MAE Header */}
+      <div className="rounded-xl border border-emerald-500/30 bg-gradient-to-br from-emerald-950/35 via-slate-950/85 to-cyan-950/30 p-3">
+        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5">
           <span className="flex items-center gap-1.5 text-xs font-bold text-emerald-200">
             <Database className="h-4 w-4 text-emerald-400" />
-            统一状态空间长期记忆库
+            产品长期个人记忆档案
           </span>
-          <span className="rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300 tabular-nums">
-            5×5 EKF · 成熟度 {maturityScore.toFixed(1)}%
+          <span
+            className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+              isWatchFree
+                ? 'border-cyan-500/40 bg-cyan-500/15 text-cyan-200'
+                : 'border-indigo-500/40 bg-indigo-500/15 text-indigo-200'
+            }`}
+          >
+            {isWatchFree ? '零手表纯体感' : '穿戴协同'}
           </span>
         </div>
 
@@ -100,69 +132,128 @@ export function RhythmMemoryPanel({
           />
         </div>
 
-        <div className="flex items-center justify-between text-[10.5px] text-slate-300 tabular-nums">
-          <span>
-            沉淀 <strong className="text-cyan-300">{totalDays.toFixed(0)} 天</strong>
-          </span>
-          <span>
-            观测 <strong className="text-emerald-300">{totalObservations} 次</strong>
-          </span>
-          <span>
-            社交时差 <strong className="text-amber-300">{(socialJetlagHours ?? 1.1).toFixed(1)}h</strong>
-          </span>
+        <div className="grid grid-cols-3 gap-1.5 text-center text-[10px] tabular-nums">
+          <div className="rounded-lg border border-slate-800 bg-slate-950/70 py-1">
+            <div className="text-slate-400">沉淀周期</div>
+            <div className="font-bold text-cyan-300">
+              {totalDays.toFixed(0)} 天 · {totalObservations} 次
+            </div>
+          </div>
+          <div className="rounded-lg border border-slate-800 bg-slate-950/70 py-1">
+            <div className="text-slate-400">记忆成熟度</div>
+            <div className="font-bold text-emerald-300">{maturityScore.toFixed(1)}%</div>
+          </div>
+          <div className="rounded-lg border border-slate-800 bg-slate-950/70 py-1">
+            <div className="text-slate-400">预测误差 MAE</div>
+            <div className="font-bold text-amber-300">
+              ±{initMae.toFixed(1)}→±{latestMae.toFixed(1)}%
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* McCauley L(t) & Polar Circadian Amplitude R_C + 4 Parameters */}
-      <div className="grid grid-cols-2 gap-2 text-[11px] tabular-nums">
-        <div className="rounded-lg border border-slate-800 bg-slate-950/75 p-2">
-          <div className="text-slate-400">慢性睡眠债 L(0)</div>
-          <div
-            className={`mt-0.5 text-sm font-bold ${
-              params.chronicDebtL > 0.1
-                ? 'text-rose-400'
-                : params.chronicDebtL < 0
-                  ? 'text-emerald-300'
-                  : 'text-cyan-300'
-            }`}
-          >
-            {params.chronicDebtL >= 0 ? '+' : ''}
-            {(params.chronicDebtL * 100).toFixed(1)}%{' '}
-            <span className="text-[10px] font-normal text-slate-400">
-              {params.chronicDebtL < 0 ? '(存觉缓冲)' : '(McCauley)'}
-            </span>
-          </div>
+      {/* Natural Language "What Product Remembers About You" Cards */}
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between px-0.5 text-[11px] font-bold text-slate-200">
+          <span>产品已经记住的关于你的规律（自动矫正体验）</span>
+          <span className="text-[10px] font-normal text-slate-400 tabular-nums">
+            社交时差 {(socialJetlagHours ?? 1.1).toFixed(1)}h
+          </span>
         </div>
-        <div className="rounded-lg border border-slate-800 bg-slate-950/75 p-2">
-          <div className="text-slate-400">极坐标节律振幅 R_C</div>
-          <div className="mt-0.5 text-sm font-bold text-indigo-300">
-            {params.circadianAmplitude.toFixed(2)}{' '}
-            <span className="text-[10px] font-normal text-slate-400">
-              ψ={formatHourClock(params.phi)} ±{uncertainty.sigmaPhi.toFixed(2)}h
-            </span>
-          </div>
+        <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
+          {insights.map((card) => (
+            <div
+              key={card.id}
+              className={`rounded-xl border p-2.5 text-[10.5px] ${
+                TONE_CLASSES[card.tone] ?? TONE_CLASSES.cyan
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold">{card.title}</span>
+                <span className="rounded bg-slate-950/60 px-1.5 py-0.5 text-[9.5px] opacity-85 tabular-nums">
+                  把握 {card.confidence}%
+                </span>
+              </div>
+              <p className="mt-0.5 leading-snug text-slate-300">{card.summary}</p>
+              <div className="mt-1 flex items-start gap-1 text-[10px] text-emerald-300">
+                <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0" />
+                <span>已自动矫正体验：{card.adaptationAction}</span>
+              </div>
+            </div>
+          ))}
         </div>
-        <div className="rounded-lg border border-slate-800 bg-slate-950/75 p-2">
-          <div className="text-slate-400">咖啡因 t₁/₂ / 恢复 τ_d</div>
-          <div className="mt-0.5 text-xs font-bold text-amber-300">
-            {params.halfLife.toFixed(1)}h{' '}
-            <span className="text-slate-500">/</span>{' '}
-            <span className="text-cyan-300">{params.tauD.toFixed(1)}h</span>
-          </div>
+      </div>
+
+      {/* Individual Sensitivity Multipliers & Subjective Bias */}
+      <div className="rounded-xl border border-slate-800 bg-slate-950/75 p-2.5 text-[10.5px]">
+        <div className="mb-1.5 flex items-center justify-between">
+          <span className="flex items-center gap-1 font-semibold text-purple-200">
+            <Sliders className="h-3.5 w-3.5 text-purple-400" />
+            个体事件敏感度 & 主观偏差学习
+          </span>
+          <span className="font-mono text-[10px] text-rose-300 tabular-nums">
+            b_subj = {profile.subjectiveBiasKss >= 0 ? '+' : ''}
+            {profile.subjectiveBiasKss.toFixed(2)} KSS
+          </span>
         </div>
-        <div className="rounded-lg border border-slate-800 bg-slate-950/75 p-2">
-          <div className="text-slate-400">主观耗能 κ_drain</div>
-          <div className="mt-0.5 text-xs font-bold text-purple-300">
-            {params.drainRate.toFixed(2)}{' '}
-            <span className="text-[10px] font-normal text-slate-400">
-              ±{(uncertainty.sigmaDrainRate ?? 0.24).toFixed(2)}
-            </span>
-          </div>
+        <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+          {sensitivityBars.map((b) => (
+            <div key={b.label}>
+              <div className="flex justify-between text-[9.5px] text-slate-300 tabular-nums">
+                <span>{b.label}</span>
+                <span className="font-mono font-semibold">{b.val.toFixed(2)}×</span>
+              </div>
+              <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                <div
+                  className={`h-full rounded-full ${b.color}`}
+                  style={{ width: `${Math.min(100, (b.val / b.max) * 100)}%` }}
+                />
+              </div>
+            </div>
+          ))}
         </div>
+      </div>
+
+      {/* Predicted vs Observed Feedback Review Logs */}
+      <div className="rounded-xl border border-slate-800 bg-slate-950/75 p-2.5">
+        <div className="mb-1.5 flex items-center justify-between text-[11px]">
+          <span className="flex items-center gap-1 font-semibold text-cyan-200">
+            <History className="h-3.5 w-3.5 text-cyan-400" />
+            预测 vs 实际体感复盘记录
+          </span>
+          <span className="text-[10px] text-slate-400 tabular-nums">
+            共 {feedbackLogs.length} 条
+          </span>
+        </div>
+        {recentLogs.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-slate-800 py-2 text-center text-[10px] text-slate-400">
+            暂无体感复盘，试试点击上方「智能轻追问」或下方「+14天零手表纯体感沉淀」
+          </div>
+        ) : (
+          <div className="max-h-36 space-y-1.5 overflow-y-auto pr-1 text-[10px]">
+            {recentLogs.map((log) => (
+              <div
+                key={log.id}
+                className="rounded-lg border border-slate-800/90 bg-slate-900/65 px-2 py-1.5"
+              >
+                <div className="flex items-center justify-between font-medium text-slate-200 tabular-nums">
+                  <span>{log.timeLabel}</span>
+                  <span className="text-cyan-300">
+                    预测 {log.predictedAlertness}% vs 体感 {log.observedAlertness}% · 误差{' '}
+                    {log.absError}%
+                  </span>
+                </div>
+                <div className="mt-0.5 text-[9.5px] text-emerald-300/90">
+                  → {log.learnedNote}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Long-Term Precipitation or Drift Tracking Curve */}
-      <div className="rounded-xl border border-cyan-500/25 bg-slate-950/75 p-3">
+      <div className="rounded-xl border border-cyan-500/25 bg-slate-950/75 p-2.5">
         <div className="mb-1 flex items-center justify-between text-[11px]">
           <span className="flex items-center gap-1 font-semibold text-cyan-200">
             <CalendarClock className="h-3.5 w-3.5 text-cyan-400" />
@@ -181,17 +272,18 @@ export function RhythmMemoryPanel({
         <RhythmHistoryViz epochs={epochs} driftComparison={driftComparison} />
       </div>
 
-      {/* Incremental, Chronic Debt & Drift Controls */}
+      {/* Watch-Free & Multi-Day Scenario Simulators */}
       <div className="space-y-1.5 rounded-xl border border-slate-800 bg-slate-950/65 p-2.5">
+        <button
+          type="button"
+          onClick={() => onSimulateWatchFree(14)}
+          className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-cyan-400/50 bg-gradient-to-r from-cyan-500/20 to-emerald-500/20 py-1.5 text-[11px] font-bold text-cyan-100 transition hover:brightness-115 cursor-pointer"
+        >
+          <Sparkles className="h-3.5 w-3.5 text-cyan-300" />
+          +14 天零手表纯体感沉浸沉淀（无穿戴演进 MAE）
+        </button>
+
         <div className="grid grid-cols-2 gap-1.5">
-          <button
-            type="button"
-            onClick={() => onSimulatePrecipitation(7)}
-            className="inline-flex items-center justify-center gap-1 rounded-lg border border-cyan-500/40 bg-cyan-500/15 py-1.5 text-[11px] font-semibold text-cyan-200 transition hover:bg-cyan-500/25 cursor-pointer"
-          >
-            <Sparkles className="h-3 w-3" />
-            +7 天增量沉淀
-          </button>
           <button
             type="button"
             onClick={() => onSimulatePrecipitation(30)}
@@ -199,6 +291,14 @@ export function RhythmMemoryPanel({
           >
             <Sparkles className="h-3 w-3" />
             +30 天长期沉淀
+          </button>
+          <button
+            type="button"
+            onClick={onSimulateScheduleShift}
+            className="inline-flex items-center justify-center gap-1 rounded-lg border border-amber-500/35 bg-amber-500/12 py-1.5 text-[11px] font-semibold text-amber-200 transition hover:bg-amber-500/22 cursor-pointer"
+          >
+            <GitCompare className="h-3 w-3 text-amber-400" />
+            作息突变漂移追踪
           </button>
         </div>
 
@@ -220,15 +320,6 @@ export function RhythmMemoryPanel({
             考前3天存觉修复
           </button>
         </div>
-
-        <button
-          type="button"
-          onClick={onSimulateScheduleShift}
-          className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/12 py-1.5 text-[11px] font-semibold text-amber-200 transition hover:bg-amber-500/22 cursor-pointer"
-        >
-          <GitCompare className="h-3.5 w-3.5 text-amber-400" />
-          模拟作息突变（早八 -1.5h 漂移追踪）
-        </button>
       </div>
 
       {/* Backup / Restore / Clear */}

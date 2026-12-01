@@ -1,3 +1,18 @@
+export interface PersonalSensitivityProfile {
+  /** 主观自评偏差 (KSS 级): 正值代表习惯硬扛/低估困倦，产品自动上修实际负荷 */
+  subjectiveBiasKss: number;
+  /** 餐后血糖困倦谷个人敏感度倍率 (默认 1.0) */
+  mealDipGain: number;
+  /** 小睡恢复效率个人倍率 (默认 1.0) */
+  napEfficiencyGain: number;
+  /** 运动提神与助眠收益个人倍率 (默认 1.0) */
+  exerciseGain: number;
+  /** 高压应激反跳与耗能放大个人倍率 (默认 1.0) */
+  stressSensitivityGain: number;
+  /** 睡前咖啡因对深睡质量的个人侵蚀倍率 (默认 1.0) */
+  caffeineSleepSensitivity: number;
+}
+
 export interface ChronotypeParams {
   /** 昼夜节律最低谷相位 ψ (小时, 0-24, 如 4.5 代表 04:30) */
   phi: number;
@@ -21,6 +36,8 @@ export interface ChronotypeParams {
   forgettingRate: number;
   /** 体重 (kg, 用于估算分布容积 V_d = 0.6 * weightKg) */
   weightKg: number;
+  /** 产品长期记忆沉淀的个体事件敏感度与主观偏移画像 */
+  personalProfile?: PersonalSensitivityProfile;
 }
 
 export type SubjectiveDrainFeedback = 'lighter' | 'normal' | 'heavier';
@@ -237,11 +254,84 @@ export interface BenchmarkSummary {
   bins: HistogramBin[];
 }
 
+export type SelfSleepWakeFeel = 'refreshed' | 'normal' | 'groggy' | 'exhausted';
+
+export interface SelfSleepLogInput {
+  bedHour: number;
+  wakeHour: number;
+  wakeFeel: SelfSleepWakeFeel;
+  nightAwakenings: 0 | 1 | 2;
+  dateLabel?: string;
+}
+
+export type EventFeelTag =
+  | 'none'
+  | 'post_caffeine_buzz'
+  | 'post_caffeine_crash'
+  | 'caffeine_insomnia'
+  | 'post_meal_slump'
+  | 'post_nap_refreshed'
+  | 'post_nap_groggy'
+  | 'post_exercise_lift'
+  | 'stress_overwhelmed';
+
+export interface PredictionFeedbackRecord {
+  id: string;
+  timestamp: string;
+  timeLabel: string;
+  source: 'kss' | 'pvt' | 'sleep_self' | 'event_feel';
+  predictedAlertness: number;
+  observedAlertness: number;
+  absError: number;
+  tag?: EventFeelTag;
+  learnedNote: string;
+}
+
+export interface AccuracyStep {
+  dayIndex: number;
+  label: string;
+  maeAlertness: number;
+  bandHalfWidth: number;
+}
+
+export interface ProductMemoryInsight {
+  id: string;
+  category: 'chronotype' | 'caffeine' | 'bias' | 'trigger' | 'debt';
+  title: string;
+  summary: string;
+  adaptationAction: string;
+  confidence: number;
+  tone: 'cyan' | 'amber' | 'emerald' | 'purple' | 'rose';
+}
+
+export interface ActiveCheckInPrompt {
+  id: string;
+  targetParam: 'phi' | 'halfLife' | 'tauD' | 'drainRate' | 'mealDip';
+  probeTime: number;
+  question: string;
+  reason: string;
+  quickOptions: Array<{
+    label: string;
+    kssScore?: number;
+    drainFeedback?: SubjectiveDrainFeedback;
+    eventTag?: EventFeelTag;
+    openSleepSelf?: boolean;
+  }>;
+}
+
 export interface RhythmEpoch {
   id: string;
   dayIndex: number;
   timestamp: string;
-  source: 'prior' | 'cold_start' | 'wearable' | 'kss' | 'pvt' | 'daily_sync';
+  source:
+    | 'prior'
+    | 'cold_start'
+    | 'wearable'
+    | 'kss'
+    | 'pvt'
+    | 'sleep_self'
+    | 'event_feel'
+    | 'daily_sync';
   summary: string;
   phi: number;
   halfLife: number;
@@ -259,8 +349,11 @@ export interface RhythmMemoryStore {
   totalObservations: number;
   maturityScore: number;
   socialJetlagHours?: number;
+  usageMode: 'watch_free' | 'hybrid_wearable';
   params: ChronotypeParams;
   uncertainty: ParameterUncertainty;
   epochs: RhythmEpoch[];
+  feedbackLogs: PredictionFeedbackRecord[];
+  accuracyHistory: AccuracyStep[];
   updatedAt: string;
 }
