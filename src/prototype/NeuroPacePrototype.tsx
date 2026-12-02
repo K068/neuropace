@@ -4,6 +4,8 @@ import { CircadianDial } from './CircadianDial';
 import { ColdStartModal, type ColdStartResultMock } from './ColdStartModal';
 import { CoupledChart } from './CoupledChart';
 import { HardwareFader } from './HardwareFader';
+import { OnboardingExperience, type OnboardingResult } from './OnboardingExperience';
+import { useDeviceMode } from './useDeviceMode';
 import {
   BENCHMARK_MOCK_DATA,
   CHRONOTYPE_PRESETS,
@@ -104,6 +106,15 @@ function MatrixRow({
 }
 
 export function NeuroPacePrototype() {
+  const { isMobile } = useDeviceMode();
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(() => {
+    try {
+      return globalThis.localStorage?.getItem('neuropace_onboarded_v1') !== '1';
+    } catch {
+      return true;
+    }
+  });
+
   // Single Source of Truth: active schedule drives chart, dial, telemetry strip, and per-day deck 100% identically.
   const [scenario, setScenario] = useState<ScenarioId>('current');
   const [schedule, setSchedule] = useState<ScheduleState>(() => createBaselineSchedule());
@@ -360,12 +371,83 @@ export function NeuroPacePrototype() {
     setCalibration((prev) => applyRealFeelingCheckIn(prev, schedule, chosen));
   };
 
+  const markOnboarded = () => {
+    try {
+      globalThis.localStorage?.setItem('neuropace_onboarded_v1', '1');
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const handleCompleteOnboarding = (res: OnboardingResult) => {
+    markOnboarded();
+    const base = createBaselineSchedule();
+    base.sleepNights = [
+      {
+        id: 'n1',
+        nightIndex: 0,
+        label: '今晚 (D1→D2)',
+        bedHour: res.bedHour,
+        duration: res.goal === 'recovery' ? Math.max(5.0, res.sleepDuration - 1.5) : res.sleepDuration,
+      },
+      {
+        id: 'n2',
+        nightIndex: 1,
+        label: '明晚 (D2→D3)',
+        bedHour: res.bedHour,
+        duration: res.sleepDuration,
+      },
+    ];
+    const nextCal = applyRealColdStart(calibration, base, {
+      phi: res.phi,
+      halfLife: res.halfLife,
+      chronotypeLabel: res.chronotypeLabel,
+    });
+    setCalibration(nextCal);
+    if (res.goal === 'recovery') {
+      setSavedBaseline(cloneSchedule(base));
+      const opt = createOptimizedSchedule(nextCal);
+      setSchedule(opt);
+      setScenario('optimized');
+      setSelectedCoffeeId(opt.coffeeEvents[0]?.id ?? null);
+    } else {
+      setSavedBaseline(null);
+      setSchedule(base);
+      setScenario('current');
+      setSelectedCoffeeId(base.coffeeEvents[0]?.id ?? null);
+    }
+    setSelectedDay(0);
+    setShowOnboarding(false);
+    globalThis.scrollTo?.({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSkipOnboarding = () => {
+    markOnboarded();
+    setShowOnboarding(false);
+  };
+
+  if (showOnboarding) {
+    return (
+      <OnboardingExperience
+        initialPhi={calibration.phi}
+        initialHalfLife={calibration.halfLife}
+        onComplete={handleCompleteOnboarding}
+        onSkip={handleSkipOnboarding}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen pb-8 text-[#161615]">
-      {/* Flush Swiss Topbar */}
+      {/* Flush Swiss Topbar — 1 row on desktop, clean 2-row stack on mobile (< 640px) */}
       <header className="sticky top-0 z-30 w-full border-b border-[#E6E4DC] bg-[#FAF9F6]/94 backdrop-blur-md">
-        <div className="mx-auto flex h-[46px] max-w-[1440px] items-center justify-between gap-2.5 px-4">
-          <div className="flex shrink-0 items-center gap-2.5">
+        <div className="mx-auto flex min-h-[46px] max-w-[1440px] flex-wrap items-center justify-between gap-2 px-3 py-2 sm:h-[46px] sm:flex-nowrap sm:px-4 sm:py-0">
+          <button
+            type="button"
+            title="重新打开初始化引导"
+            onClick={() => setShowOnboarding(true)}
+            className="flex shrink-0 cursor-pointer items-center gap-2 text-left transition hover:opacity-80"
+          >
             <div className="flex h-[24px] w-[24px] items-center justify-center rounded-[4px] bg-[#161615]">
               <svg width="14" height="14" viewBox="0 0 20 20" fill="none">
                 <path
@@ -384,9 +466,9 @@ export function NeuroPacePrototype() {
             <span className="mono-tag hidden tabular-nums min-[1220px]:inline-block">
               SUBJECT · {activeChrono.label} / {activeMetab.label} · 拟合 {calibration.fitPct}%
             </span>
-          </div>
+          </button>
 
-          <div className="relative grid shrink-0 grid-cols-3 rounded-[5px] border border-[#E2E0D8] bg-[#ECEAE3] p-[2px]">
+          <div className="relative order-3 grid w-full shrink-0 grid-cols-3 rounded-[5px] border border-[#E2E0D8] bg-[#ECEAE3] p-[2px] sm:order-2 sm:w-auto">
             <div
               className="pointer-events-none absolute top-[2px] bottom-[2px] left-[2px] w-[calc((100%-4px)/3)] rounded-[3.5px] bg-[#161615] transition-transform duration-320"
               style={{
@@ -399,7 +481,7 @@ export function NeuroPacePrototype() {
                 key={s.id}
                 type="button"
                 onClick={() => handleSelectScenario(s.id)}
-                className={`relative z-10 h-[25px] cursor-pointer rounded-[3.5px] px-3 text-[11.5px] font-medium whitespace-nowrap transition-colors ${
+                className={`relative z-10 h-[28px] cursor-pointer rounded-[3.5px] px-2.5 text-[11.5px] font-medium whitespace-nowrap transition-colors sm:h-[25px] sm:px-3 ${
                   scenario === s.id ? 'text-[#FAF9F6]' : 'text-[#6E6C66] hover:text-[#161615]'
                 }`}
               >
@@ -408,11 +490,11 @@ export function NeuroPacePrototype() {
             ))}
           </div>
 
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="order-2 flex shrink-0 items-center gap-0.5 sm:order-3 sm:gap-1">
             <button
               type="button"
               onClick={() => setColdStartOpen(true)}
-              className="inline-flex h-[28px] cursor-pointer items-center gap-1 rounded-[4px] border border-transparent px-2 text-[11.5px] font-medium whitespace-nowrap text-[#585650] transition hover:border-[#E2E0D8] hover:bg-[#F2F1EC] hover:text-[#161615]"
+              className="inline-flex h-[28px] cursor-pointer items-center gap-1 rounded-[4px] border border-transparent px-1.5 text-[11px] font-medium whitespace-nowrap text-[#585650] transition hover:border-[#E2E0D8] hover:bg-[#F2F1EC] hover:text-[#161615] sm:px-2 sm:text-[11.5px]"
             >
               <Clock className="h-3 w-3" />
               <span>作息测评</span>
@@ -420,10 +502,11 @@ export function NeuroPacePrototype() {
             <button
               type="button"
               onClick={() => setCalibrateOpen(true)}
-              className="inline-flex h-[28px] cursor-pointer items-center gap-1 rounded-[4px] border border-transparent px-2 text-[11.5px] font-medium whitespace-nowrap text-[#585650] transition hover:border-[#E2E0D8] hover:bg-[#F2F1EC] hover:text-[#161615]"
+              className="inline-flex h-[28px] cursor-pointer items-center gap-1 rounded-[4px] border border-transparent px-1.5 text-[11px] font-medium whitespace-nowrap text-[#585650] transition hover:border-[#E2E0D8] hover:bg-[#F2F1EC] hover:text-[#161615] sm:px-2 sm:text-[11.5px]"
             >
               <SlidersHorizontal className="h-3 w-3" />
-              <span>记一笔状态</span>
+              <span className="hidden min-[400px]:inline">记一笔状态</span>
+              <span className="min-[400px]:hidden">记状态</span>
               <span className="rounded-[3px] bg-[#254EDB]/10 px-1 py-0.5 text-[9.5px] font-semibold text-[#254EDB] tabular-nums">
                 {calibration.stage}/3
               </span>
@@ -431,17 +514,23 @@ export function NeuroPacePrototype() {
             <button
               type="button"
               onClick={() => setBenchmarkOpen(true)}
-              className="inline-flex h-[28px] cursor-pointer items-center gap-1 rounded-[4px] border border-transparent px-2 text-[11.5px] font-medium whitespace-nowrap text-[#585650] transition hover:border-[#E2E0D8] hover:bg-[#F2F1EC] hover:text-[#161615]"
+              className="inline-flex h-[28px] cursor-pointer items-center gap-1 rounded-[4px] border border-transparent px-1.5 text-[11px] font-medium whitespace-nowrap text-[#585650] transition hover:border-[#E2E0D8] hover:bg-[#F2F1EC] hover:text-[#161615] sm:px-2 sm:text-[11.5px]"
             >
               <BarChart3 className="h-3 w-3" />
-              <span>效果对比</span>
+              <span className="hidden sm:inline">效果对比</span>
             </button>
           </div>
         </div>
       </header>
 
-      {/* Asymmetric 66% / 34% Cockpit (>= 960px side-by-side) */}
-      <main className="mx-auto grid max-w-[1440px] grid-cols-1 items-start gap-3.5 px-4 pt-3.5 pb-6 min-[960px]:grid-cols-[minmax(0,66fr)_minmax(276px,34fr)]">
+      {/* Asymmetric 66% / 34% Cockpit (UA-aware: single column on mobile UA, 66/34 on desktop >= 960px) */}
+      <main
+        className={`mx-auto grid max-w-[1440px] items-start gap-3.5 pb-6 ${
+          isMobile
+            ? 'grid-cols-1 px-3 pt-3'
+            : 'grid-cols-1 px-4 pt-3.5 min-[960px]:grid-cols-[minmax(0,66fr)_minmax(276px,34fr)]'
+        }`}
+      >
         {/* LEFT 66% — De-noised Main Stage */}
         <section className="relative flex flex-col rounded-[6px] border border-[#E5E3DB] bg-[#FAF9F6]">
           <CornerCrosshairs />
@@ -687,7 +776,8 @@ export function NeuroPacePrototype() {
               </span>
             </div>
 
-            <div className="relative pr-[2.08%] pl-[4.38%]">
+            <div className="overflow-x-auto pb-1 sm:overflow-visible sm:pb-0">
+              <div className="relative min-w-[540px] pr-[2.08%] pl-[4.38%] sm:min-w-0">
               {hoveredTask && (
                 <div
                   className="pointer-events-none absolute bottom-[calc(100%+6px)] z-25 -translate-x-1/2 rounded-[5px] bg-[#161615] px-2.5 py-2 text-[11px] whitespace-nowrap text-[#FAF9F6] shadow-[0_8px_24px_rgba(22,22,21,0.22)]"
@@ -822,6 +912,7 @@ export function NeuroPacePrototype() {
                     </div>
                   );
                 })}
+              </div>
               </div>
             </div>
           </div>
