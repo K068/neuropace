@@ -22,6 +22,8 @@ jobs:
         run: npm ci
 
       - name: Run unit tests
+        env:
+          TZ: Asia/Shanghai
         run: npm test
 
       - name: Build unsigned iOS IPA (Capacitor SPM + xcodebuild)
