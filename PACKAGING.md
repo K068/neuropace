@@ -1,10 +1,11 @@
-# NeuroPace 三端原生打包指南
+# NeuroPace 四端原生打包指南
 
-NeuroPace 采用 **同一套 React + TypeScript + Vite 前端代码**（`src/core/` 纯 TS 底层引擎 + `src/app/` 双端自适应壳层），通过以下三套原生壳封装输出安装包：
+NeuroPace 采用 **同一套 React + TypeScript + Vite 前端代码**（`src/core/` 纯 TS 底层引擎 + `src/app/` 多端自适应壳层），通过以下四套原生壳封装输出安装包：
 
 - **Windows 桌面端**：Tauri 2.0（`src-tauri/`），输出 `.exe`（NSIS 安装包）与 `.msi`。
-- **Android 手机端**：Capacitor 7（`android/`），输出 `.apk`。
+- **Android 手机端**：Capacitor 7（`android/`），输出 `.apk`（已兼容 Android 8～15 WebView）。
 - **iOS 手机端**：Capacitor 7 Swift Package Manager（`ios/`），输出 `.ipa`。
+- **HarmonyOS NEXT 鸿蒙端**：ArkTS Stage 模型 + ArkWeb 离线同源容器（`harmonyos/`），输出 `.hap`。
 
 ---
 
@@ -90,6 +91,22 @@ npm run ios:ipa
 
 ---
 
-## 4. GitHub Actions 自动三端打包
+## 4. HarmonyOS NEXT 鸿蒙端封装与编译（ArkTS + ArkWeb → `.hap`）
+
+仓库内置纯正 HarmonyOS NEXT（API 12 / 5.0.0）Stage 模型工程，通过 `https://app.neuropace.local` 离线同源拦截加载 `entry/src/main/resources/rawfile/web` 资源，并桥接系统剪贴板与沉浸式状态栏安全区。
+
+1. **同步最新前端产物到鸿蒙资源目录**：
+   ```bash
+   npm install
+   npm run harmony:sync
+   ```
+2. **用 DevEco Studio 编译 `.hap` 并装入鸿蒙手机/模拟器**：
+   - 使用 **DevEco Studio（HarmonyOS NEXT / API 12+）** 打开项目根目录下的 `harmonyos/` 文件夹。
+   - 连接开启开发者模式的鸿蒙手机（或启动本地 Emulator），点击右上角 **File → Project Structure → Signing Configs**，勾选自动签名登录华为账号。
+   - 点击顶部 **▶ Run** 直接安装调试，或点击 **Build → Build Hap(s)/APP(s) → Build Hap(s)**（也可在 DevEco 终端运行 `hvigorw assembleHap`），在 `harmonyos/entry/build/default/outputs/default/` 获取签名 `.hap` 安装包。
+
+---
+
+## 5. GitHub Actions 自动三端打包
 
 仓库内置 `.github/workflows/build-native.yml`：在 GitHub 推送 `main` / `feat/app-shell` 或手动触发 `workflow_dispatch` 时，会自动在 `windows-latest`、`ubuntu-latest` 与 `macos-15` 上并发打出 Windows `.exe/.msi`、Android `.apk` 与 iOS `.ipa` 产物。

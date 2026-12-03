@@ -1,0 +1,13 @@
+{
+  "modelVersion": "5.0.0",
+  "name": "neuropace",
+  "version": "1.0.0",
+  "description": "NeuroPace HarmonyOS NEXT application shell.",
+  "main": "",
+  "author": "NeuroPace Dev",
+  "license": "MIT",
+  "dependencies": {},
+  "devDependencies": {
+    "@ohos/hypium": "1.0.19"
+  }
+}

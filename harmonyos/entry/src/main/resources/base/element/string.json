@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "NeuroPace 个人精力与作息小助手主模块"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "NeuroPace"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "NeuroPace"
+    }
+  ]
+}

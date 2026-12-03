@@ -301,7 +301,7 @@ export function OnboardingScreen({ store, isMobileViewport }: OnboardingScreenPr
       <div
         className={`relative z-10 mx-auto flex min-h-full flex-col ${
           isMobileViewport
-            ? 'max-w-[440px] px-4 pt-[max(18px,env(safe-area-inset-top))] pb-[max(28px,env(safe-area-inset-bottom))]'
+            ? 'max-w-[440px] px-4 np-safe-top np-safe-bottom'
             : 'max-w-[540px] justify-center px-6 py-10'
         }`}
       >

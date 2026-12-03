@@ -1,0 +1,9 @@
+{
+  "name": "entry",
+  "version": "1.0.0",
+  "description": "NeuroPace HarmonyOS NEXT entry module.",
+  "main": "",
+  "author": "NeuroPace Dev",
+  "license": "MIT",
+  "dependencies": {}
+}

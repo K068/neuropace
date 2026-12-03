@@ -1,5 +1,48 @@
-@import "tailwindcss";
 @import "katex/dist/katex.min.css";
+@tailwind base;
+
+/* Explicit button reset without :where() for Android <12 (Chromium <88) WebViews */
+button,
+input[type="button"],
+input[type="reset"],
+input[type="submit"] {
+  -webkit-appearance: none;
+  appearance: none;
+  background-color: transparent;
+  background-image: none;
+  border: 0;
+}
+
+@tailwind components;
+@tailwind utilities;
+
+/* Legacy Android WebView (< Chromium 108) layout & safe-area fallbacks */
+.np-full-viewport {
+  height: 100vh;
+  height: 100dvh;
+}
+
+.np-safe-top {
+  padding-top: 18px;
+  padding-top: max(18px, var(--np-safe-top, env(safe-area-inset-top, 0px)));
+}
+
+.np-safe-bottom {
+  padding-bottom: 28px;
+  padding-bottom: max(28px, var(--np-safe-bottom, env(safe-area-inset-bottom, 0px)));
+}
+
+.np-inset-0 {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+}
+
+.np-inset-y-0 {
+  top: 0;
+  bottom: 0;
+}
 
 @layer base {
   :root {
@@ -137,6 +180,21 @@
   -webkit-backdrop-filter: blur(12px);
   border: 1px solid rgba(255, 255, 255, 0.72);
   border-radius: 14px;
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .np-glass-card {
+    background: rgba(255, 255, 255, 0.92);
+  }
+  .np-glass-bar {
+    background: rgba(255, 255, 255, 0.94);
+  }
+  .np-apple-dock {
+    background: rgba(250, 249, 246, 0.94);
+  }
+  .np-subcard {
+    background: rgba(255, 255, 255, 0.88);
+  }
 }
 
 /* Tactile Spring Micro-Interactions */

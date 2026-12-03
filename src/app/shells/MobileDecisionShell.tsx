@@ -56,7 +56,7 @@ export function MobileDecisionShell({ store, router }: MobileDecisionShellProps)
       <AmbientOrbs />
 
       {/* 顶部透明毛玻璃栏 */}
-      <header className="np-glass-bar sticky top-0 z-20 shrink-0 border-b px-4 pt-[calc(0.65rem+env(safe-area-inset-top))] pb-2.5">
+      <header className="np-glass-bar sticky top-0 z-20 shrink-0 border-b px-4 pt-[calc(0.65rem+var(--np-safe-top,env(safe-area-inset-top,0px)))] pb-2.5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#161615] text-[10px] font-bold text-[#FAF9F6] shadow-xs">
@@ -95,13 +95,13 @@ export function MobileDecisionShell({ store, router }: MobileDecisionShellProps)
       {/* Apple 风格悬浮液态毛玻璃 Dock + 立体滑动胶囊 */}
       <nav
         aria-label="主导航栏"
-        className="np-apple-dock absolute right-3 bottom-3 left-3 z-30 rounded-[28px] p-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))]"
+        className="np-apple-dock absolute right-3 bottom-3 left-3 z-30 rounded-[28px] p-1.5 pb-[calc(0.375rem+var(--np-safe-bottom,env(safe-area-inset-bottom,0px)))]"
       >
         <div className="relative grid grid-cols-4">
           {/* 滑动立体白瓷胶囊指示器 */}
           <div
             aria-hidden="true"
-            className="np-apple-dock-pill pointer-events-none absolute inset-y-0 left-0 w-1/4 rounded-[22px]"
+            className="np-apple-dock-pill pointer-events-none absolute np-inset-y-0 inset-y-0 left-0 w-1/4 rounded-[22px]"
             style={{
               transform: `translateX(${activeIndex * 100}%)`,
               transition: 'transform 340ms cubic-bezier(0.32, 0.72, 0, 1)',

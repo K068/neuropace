@@ -23,7 +23,7 @@ export function App() {
   }, []);
 
   const resolvedDevice =
-    runtime === 'capacitor'
+    runtime === 'capacitor' || runtime === 'harmony'
       ? 'mobile'
       : runtime === 'tauri'
         ? 'desktop'
@@ -53,7 +53,7 @@ export function App() {
             </div>
           </div>
         ) : (
-          <div className="h-[100dvh] w-full overflow-hidden">{mobileScreen}</div>
+          <div className="np-full-viewport w-full overflow-hidden">{mobileScreen}</div>
         )
       ) : (
         desktopScreen

@@ -9,6 +9,11 @@ coverage/
 android/local.properties
 src-tauri/target/
 ios/build/
+harmonyos/build/
+harmonyos/.hvigor/
+harmonyos/oh_modules/
+harmonyos/entry/build/
+harmonyos/local.properties
 
 # Git worktrees
 .worktrees/

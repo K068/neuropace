@@ -15,7 +15,7 @@ export function SubScreenHeader({
   rightSlot,
 }: SubScreenHeaderProps) {
   return (
-    <header className="np-glass-bar sticky top-0 z-20 flex items-center justify-between gap-2 border-b px-4 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-3">
+    <header className="np-glass-bar sticky top-0 z-20 flex items-center justify-between gap-2 border-b px-4 pt-[calc(0.75rem+var(--np-safe-top,env(safe-area-inset-top,0px)))] pb-3">
       <div className="flex min-w-0 items-center gap-3">
         <button
           type="button"

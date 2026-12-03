@@ -1,0 +1,11 @@
+build/
+.hvigor/
+oh_modules/
+entry/build/
+entry/oh_modules/
+local.properties
+.idea/
+*.hap
+*.app
+*.hsp
+*.har
