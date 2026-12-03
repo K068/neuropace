@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">NeuroPace</string>
+    <string name="title_activity_main">NeuroPace</string>
+    <string name="package_name">com.neuropace.app</string>
+    <string name="custom_url_scheme">com.neuropace.app</string>
+</resources>

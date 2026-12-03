@@ -8,12 +8,21 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "cap:sync": "npm run build && npx cap sync android",
+    "cap:sync:ios": "npm run build && npx cap sync ios",
+    "android:apk": "npm run cap:sync && cd android && ./gradlew assembleDebug --no-daemon",
+    "ios:ipa": "bash scripts/build-ios-ipa.sh",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build",
     "wt:list": "bash scripts/worktree.sh list",
     "wt:add": "bash scripts/worktree.sh add",
     "wt:remove": "bash scripts/worktree.sh remove",
     "wt:merge": "bash scripts/worktree.sh merge"
   },
   "dependencies": {
+    "@capacitor/clipboard": "^7.0.4",
+    "@capacitor/core": "^7.6.11",
+    "@capacitor/status-bar": "^7.0.6",
     "fflate": "^0.8.3",
     "katex": "^0.16.21",
     "lucide-react": "^0.468.0",
@@ -21,7 +30,11 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/cli": "^7.6.11",
+    "@capacitor/ios": "^7.6.11",
     "@tailwindcss/vite": "^4.0.0",
+    "@tauri-apps/cli": "^2.13.0",
     "@types/katex": "^0.16.7",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",

@@ -4,14 +4,13 @@
 @layer base {
   :root {
     color-scheme: light;
-    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-    --ease-spring: cubic-bezier(0.34, 1.24, 0.64, 1);
+    --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+    --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   }
 
   body {
-    background-color: #f2f1ec;
-    background-image: radial-gradient(rgba(22, 22, 21, 0.055) 0.8px, transparent 0.8px);
-    background-size: 24px 24px;
+    background-color: #efeee8;
     color: #161615;
     font-family:
       -apple-system,
@@ -28,6 +27,151 @@
   }
 }
 
+/* Warm atmospheric backdrop + drifting ambient color orbs for unmistakable Gaussian glass refraction */
+.np-ambient-bg {
+  background-color: #efeee8;
+  background-image:
+    radial-gradient(64% 48% at 12% 10%, rgba(59, 130, 246, 0.14), transparent 72%),
+    radial-gradient(58% 46% at 90% 18%, rgba(16, 185, 129, 0.12), transparent 70%),
+    radial-gradient(60% 48% at 50% 92%, rgba(251, 146, 60, 0.12), transparent 74%);
+}
+
+@keyframes npOrbDriftA {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(26px, 18px, 0) scale(1.08);
+  }
+}
+
+@keyframes npOrbDriftB {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-24px, 24px, 0) scale(0.94);
+  }
+}
+
+@keyframes npOrbDriftC {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(18px, -22px, 0) scale(1.06);
+  }
+}
+
+.np-orb-1 {
+  background: radial-gradient(circle, rgba(59, 130, 246, 0.34) 0%, rgba(59, 130, 246, 0) 70%);
+  filter: blur(56px);
+  animation: npOrbDriftA 18s ease-in-out infinite;
+}
+
+.np-orb-2 {
+  background: radial-gradient(circle, rgba(251, 146, 60, 0.3) 0%, rgba(251, 146, 60, 0) 70%);
+  filter: blur(62px);
+  animation: npOrbDriftB 21s ease-in-out infinite;
+}
+
+.np-orb-3 {
+  background: radial-gradient(circle, rgba(16, 185, 129, 0.26) 0%, rgba(16, 185, 129, 0) 70%);
+  filter: blur(64px);
+  animation: npOrbDriftC 24s ease-in-out infinite;
+}
+
+/* Strong Frosted Gaussian Glass Surfaces + Unified 20px / 14px Radii */
+.np-glass-card {
+  background: rgba(255, 255, 255, 0.56);
+  backdrop-filter: blur(24px) saturate(185%);
+  -webkit-backdrop-filter: blur(24px) saturate(185%);
+  border: 1px solid rgba(255, 255, 255, 0.82);
+  box-shadow:
+    0 12px 32px -12px rgba(15, 23, 42, 0.14),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.95);
+  border-radius: 20px;
+}
+
+.np-glass-bar {
+  background: rgba(255, 255, 255, 0.62);
+  backdrop-filter: blur(28px) saturate(200%);
+  -webkit-backdrop-filter: blur(28px) saturate(200%);
+  border-color: rgba(255, 255, 255, 0.78);
+  box-shadow:
+    0 10px 30px -10px rgba(15, 23, 42, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+/* Apple iOS-style floating Liquid Glass Dock: high blur + low opacity so scrolling content refracts visibly */
+.np-apple-dock {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.28) 0%,
+    rgba(246, 245, 240, 0.16) 100%
+  );
+  backdrop-filter: blur(48px) saturate(240%) brightness(1.05);
+  -webkit-backdrop-filter: blur(48px) saturate(240%) brightness(1.05);
+  border: 1px solid rgba(22, 22, 21, 0.15);
+  box-shadow:
+    0 16px 38px -8px rgba(15, 23, 42, 0.24),
+    0 3px 8px rgba(15, 23, 42, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    inset 0 -1px 0 rgba(22, 22, 21, 0.06);
+}
+
+.np-apple-dock-pill {
+  background: rgba(255, 255, 255, 0.68);
+  border: 1px solid rgba(22, 22, 21, 0.08);
+  box-shadow:
+    0 3px 10px rgba(15, 23, 42, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96);
+}
+
+.np-subcard {
+  background: rgba(255, 255, 255, 0.48);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  border-radius: 14px;
+}
+
+/* Tactile Spring Micro-Interactions */
+.np-press {
+  transition:
+    transform 180ms var(--ease-spring),
+    background-color 180ms ease,
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    opacity 150ms ease;
+}
+
+.np-press:active {
+  transform: scale(0.955);
+}
+
+.np-card-interactive {
+  transition:
+    transform 220ms var(--ease-out),
+    background-color 180ms ease,
+    border-color 180ms ease,
+    box-shadow 220ms var(--ease-out);
+}
+
+.np-card-interactive:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 16px 36px -14px rgba(15, 23, 42, 0.18),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.95);
+}
+
+.np-card-interactive:active {
+  transform: scale(0.975);
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum" 1;
@@ -36,36 +180,8 @@
 .mono-tag {
   font-family: "JetBrains Mono", "SF Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 10px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  letter-spacing: 0.04em;
   color: #8c8980;
-}
-
-/* Precision 6px engineering registration crosshair (+) */
-.ch-mark {
-  position: absolute;
-  width: 6px;
-  height: 6px;
-  pointer-events: none;
-  z-index: 4;
-}
-.ch-mark::before,
-.ch-mark::after {
-  content: "";
-  position: absolute;
-  background: #c5c2b8;
-}
-.ch-mark::before {
-  left: 0;
-  top: 2.5px;
-  width: 6px;
-  height: 1px;
-}
-.ch-mark::after {
-  top: 0;
-  left: 2.5px;
-  width: 1px;
-  height: 6px;
 }
 
 input[type="range"].modal-range {
@@ -73,7 +189,7 @@ input[type="range"].modal-range {
   appearance: none;
   width: 100%;
   height: 4px;
-  border-radius: 2px;
+  border-radius: 999px;
   background: #dad7cd;
   outline: none;
   cursor: pointer;
@@ -84,7 +200,7 @@ input[type="range"].modal-range::-webkit-slider-thumb {
   appearance: none;
   width: 14px;
   height: 14px;
-  border-radius: 3px;
+  border-radius: 999px;
   background: #161615;
   border: 1.5px solid #faf9f6;
   cursor: grab;
@@ -93,7 +209,7 @@ input[type="range"].modal-range::-webkit-slider-thumb {
 @keyframes modalPanelIn {
   from {
     opacity: 0;
-    transform: scale(0.97) translateY(5px);
+    transform: scale(0.96) translateY(8px);
   }
   to {
     opacity: 1;
@@ -102,7 +218,127 @@ input[type="range"].modal-range::-webkit-slider-thumb {
 }
 
 .modal-panel-in {
-  animation: modalPanelIn 200ms var(--ease-out) both;
+  animation: modalPanelIn 240ms var(--ease-out) both;
+}
+
+@keyframes screenPushIn {
+  from {
+    opacity: 0.2;
+    transform: translateX(28%) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+.screen-push-in {
+  animation: screenPushIn 340ms var(--ease-out) both;
+}
+
+@keyframes screenPopIn {
+  from {
+    opacity: 0.35;
+    transform: translateX(-20%);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.screen-pop-in {
+  animation: screenPopIn 300ms var(--ease-out) both;
+}
+
+@keyframes screenTabIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.screen-tab-in {
+  animation: screenTabIn 280ms var(--ease-out) both;
+}
+
+@keyframes npCardRise {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.np-stagger-1 {
+  animation: npCardRise 340ms var(--ease-out) 40ms both;
+}
+.np-stagger-2 {
+  animation: npCardRise 340ms var(--ease-out) 90ms both;
+}
+.np-stagger-3 {
+  animation: npCardRise 340ms var(--ease-out) 140ms both;
+}
+.np-stagger-4 {
+  animation: npCardRise 340ms var(--ease-out) 190ms both;
+}
+
+@keyframes npPopIn {
+  from {
+    opacity: 0;
+    transform: scale(0.92) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.np-pop-in {
+  animation: npPopIn 280ms var(--ease-spring) both;
+}
+
+@keyframes npFadeOutCard {
+  from {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.94) translateY(-6px);
+  }
+}
+
+.np-fade-out-card {
+  animation: npFadeOutCard 260ms var(--ease-out) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screen-push-in,
+  .screen-pop-in,
+  .screen-tab-in,
+  .np-stagger-1,
+  .np-stagger-2,
+  .np-stagger-3,
+  .np-stagger-4,
+  .np-pop-in,
+  .modal-panel-in,
+  .np-orb-1,
+  .np-orb-2,
+  .np-orb-3 {
+    animation: none !important;
+  }
+  .np-press,
+  .np-card-interactive {
+    transition: none !important;
+  }
 }
 
 ::-webkit-scrollbar {
@@ -110,9 +346,9 @@ input[type="range"].modal-range::-webkit-slider-thumb {
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #f2f1ec;
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #ccc9be;
-  border-radius: 3px;
+  background: rgba(22, 22, 21, 0.16);
+  border-radius: 999px;
 }

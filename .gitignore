@@ -3,8 +3,12 @@ node_modules
 
 # Build outputs & caches
 dist/
+release/
 *.tsbuildinfo
 coverage/
+android/local.properties
+src-tauri/target/
+ios/build/
 
 # Git worktrees
 .worktrees/

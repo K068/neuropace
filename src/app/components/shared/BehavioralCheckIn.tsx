@@ -1,0 +1,297 @@
+import { CheckCircle2, RefreshCw, Send, Sparkles } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import type { BehavioralAnchorKind, RhythmMemoryStore } from '../../../core';
+import type { CalibrationFeedbackToast } from '../../state/useNeuroPaceStore';
+import {
+  FEEDBACK_QUESTION_BANK,
+  type FeedbackQuestionItem,
+  parseFeelingFeedbackText,
+} from '../../utils/feedbackNlp';
+
+interface BehavioralCheckInProps {
+  memoryStore: RhythmMemoryStore;
+  lastCalibration: CalibrationFeedbackToast | null;
+  nowHour?: number;
+  compact?: boolean;
+  onRecordAnchor: (kind: BehavioralAnchorKind, hour?: number) => CalibrationFeedbackToast | void;
+}
+
+interface DialogueReceipt {
+  id: number;
+  userText: string;
+  understood: boolean;
+  replySummary: string;
+  details: string[];
+}
+
+const EXAMPLE_PROMPTS = [
+  '昨晚躺了半小时没睡着',
+  '下午三点困得眼皮打架',
+  '小睡20分钟后精神好多了',
+];
+
+const VISIBLE_COUNT = 4;
+
+export function BehavioralCheckIn({
+  memoryStore,
+  lastCalibration,
+  nowHour = 14,
+  compact = false,
+  onRecordAnchor,
+}: BehavioralCheckInProps) {
+  const [text, setText] = useState('');
+  const [receipt, setReceipt] = useState<DialogueReceipt | null>(null);
+  const [spinning, setSpinning] = useState(false);
+
+  // 4 个动态槽位 + 轮换游标
+  const [visibleIds, setVisibleIds] = useState<string[]>(() =>
+    FEEDBACK_QUESTION_BANK.slice(0, VISIBLE_COUNT).map((q) => q.id)
+  );
+  const [nextCursor, setNextCursor] = useState<number>(VISIBLE_COUNT);
+  const [exitingIds, setExitingIds] = useState<Record<string, boolean>>({});
+  const [enteringIds, setEnteringIds] = useState<Record<string, boolean>>({});
+
+  const visibleQuestions = useMemo(() => {
+    const byId = new Map(FEEDBACK_QUESTION_BANK.map((q) => [q.id, q]));
+    return visibleIds
+      .map((id) => byId.get(id))
+      .filter((q): q is FeedbackQuestionItem => Boolean(q));
+  }, [visibleIds]);
+
+  const handleRefreshBatch = () => {
+    setSpinning(true);
+    setTimeout(() => setSpinning(false), 380);
+
+    const nextBatch: string[] = [];
+    let cursor = nextCursor;
+    for (let i = 0; i < VISIBLE_COUNT; i++) {
+      const q = FEEDBACK_QUESTION_BANK[cursor % FEEDBACK_QUESTION_BANK.length];
+      nextBatch.push(q.id);
+      cursor += 1;
+    }
+    const enterFlags: Record<string, boolean> = {};
+    for (const id of nextBatch) enterFlags[id] = true;
+    setVisibleIds(nextBatch);
+    setNextCursor(cursor % FEEDBACK_QUESTION_BANK.length);
+    setExitingIds({});
+    setEnteringIds(enterFlags);
+  };
+
+  const handleAnswerQuestion = (q: FeedbackQuestionItem, slotIdx: number) => {
+    if (exitingIds[q.id]) return;
+
+    onRecordAnchor(q.kind, q.defaultHour);
+    setExitingIds((prev) => ({ ...prev, [q.id]: true }));
+
+    window.setTimeout(() => {
+      // 从题库找一道当前未在屏幕上显示的新题目补位
+      let candidateIdx = nextCursor;
+      let chosen = FEEDBACK_QUESTION_BANK[candidateIdx % FEEDBACK_QUESTION_BANK.length];
+      for (let step = 0; step < FEEDBACK_QUESTION_BANK.length; step++) {
+        const probe =
+          FEEDBACK_QUESTION_BANK[(nextCursor + step) % FEEDBACK_QUESTION_BANK.length];
+        if (!visibleIds.includes(probe.id)) {
+          chosen = probe;
+          candidateIdx = (nextCursor + step + 1) % FEEDBACK_QUESTION_BANK.length;
+          break;
+        }
+      }
+
+      setVisibleIds((prev) => {
+        const copy = [...prev];
+        copy[slotIdx] = chosen.id;
+        return copy;
+      });
+      setNextCursor(candidateIdx);
+      setExitingIds((prev) => {
+        const copy = { ...prev };
+        delete copy[q.id];
+        return copy;
+      });
+      setEnteringIds((prev) => ({ ...prev, [chosen.id]: true }));
+    }, 260);
+  };
+
+  const submitFeeling = (raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    const parsed = parseFeelingFeedbackText(trimmed, nowHour);
+
+    const details: string[] = [];
+    if (parsed.understood) {
+      for (const anchor of parsed.matchedAnchors) {
+        const toast = onRecordAnchor(anchor.kind, anchor.hour);
+        if (toast && toast.explanation) {
+          details.push(toast.explanation);
+        }
+      }
+      setText('');
+    }
+
+    setReceipt({
+      id: Date.now(),
+      userText: trimmed,
+      understood: parsed.understood,
+      replySummary: parsed.replySummary,
+      details,
+    });
+  };
+
+  return (
+    <div className="space-y-3.5">
+      {/* 1. 对话式体感反馈入口 */}
+      <section className="np-glass-card p-4">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <Sparkles className="h-4 w-4 text-[#254EDB]" />
+            <h3 className="text-[14px] font-bold text-[#161615]">直接说说你现在的体感</h3>
+          </div>
+          <span className="rounded-full bg-black/[0.06] px-2.5 py-0.5 text-[11px] font-semibold text-[#161615] tabular-nums">
+            了解程度 {memoryStore.maturityScore.toFixed(0)}%
+          </span>
+        </div>
+
+        <p className="mb-3 text-[12px] leading-relaxed text-[#6E6C66]">
+          不想翻选项的话，用平时说话的方式告诉我（比如几点困了、几点才睡着），系统会自动消化并更新排程建议：
+        </p>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            submitFeeling(text);
+          }}
+          className="flex items-center gap-2"
+        >
+          <input
+            type="text"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="例如：今天下午三点特别困，或者昨晚半小时没睡着..."
+            className="flex-1 rounded-xl border border-black/[0.08] bg-white/80 px-3 py-2 text-[12.5px] text-[#161615] placeholder:text-[#8C8980] focus:border-[#254EDB] focus:bg-white focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={!text.trim()}
+            className="np-press inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#254EDB] px-3.5 py-2 text-[12px] font-semibold text-[#FAF9F6] disabled:opacity-40"
+          >
+            <Send className="h-3.5 w-3.5" />
+            发送
+          </button>
+        </form>
+
+        {/* 快速示例词条 */}
+        <div className="mt-2.5 flex flex-wrap gap-1.5">
+          {EXAMPLE_PROMPTS.map((sample) => (
+            <button
+              key={sample}
+              type="button"
+              onClick={() => submitFeeling(sample)}
+              className="np-press rounded-full border border-black/[0.06] bg-white/65 px-2.5 py-1 text-[11px] text-[#6E6C66] hover:border-[#254EDB]/40 hover:text-[#254EDB]"
+            >
+              “{sample}”
+            </button>
+          ))}
+        </div>
+
+        {receipt && (
+          <div
+            key={receipt.id}
+            className={`np-pop-in mt-3 rounded-xl border p-3 text-[12px] ${
+              receipt.understood
+                ? 'border-[#1F7A5C]/30 bg-[#1F7A5C]/[0.08]'
+                : 'border-[#D97706]/30 bg-[#D97706]/[0.08]'
+            }`}
+          >
+            <div className="text-[11px] text-[#6E6C66]">你说：“{receipt.userText}”</div>
+            <div
+              className={`mt-1 font-semibold ${
+                receipt.understood ? 'text-[#1F7A5C]' : 'text-[#B45309]'
+              }`}
+            >
+              {receipt.replySummary}
+            </div>
+            {receipt.details.length > 0 && (
+              <div className="mt-1 space-y-0.5 text-[11.5px] leading-relaxed text-[#161615]">
+                {receipt.details.map((d, idx) => (
+                  <div key={idx}>· {d}</div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* 2. 动态换题快捷打卡卡片 */}
+      <section className="np-glass-card p-4">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <div>
+            <h3 className="text-[14px] font-bold text-[#161615]">或者点选符合你今天的情况</h3>
+            <p className="text-[11px] text-[#6E6C66]">点完一条会自动淡出并换入新题</p>
+          </div>
+          <button
+            type="button"
+            onClick={handleRefreshBatch}
+            className="np-press inline-flex shrink-0 items-center gap-1.5 rounded-full border border-black/[0.08] bg-white/80 px-3 py-1.5 text-[11.5px] font-semibold text-[#161615] hover:bg-white"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 text-[#254EDB] transition-transform duration-300 ${
+                spinning ? 'rotate-180' : ''
+              }`}
+            />
+            换一批
+          </button>
+        </div>
+
+        <div className={`mt-3 grid gap-2 ${compact ? 'grid-cols-2' : 'grid-cols-1'}`}>
+          {visibleQuestions.map((q, idx) => {
+            const isExiting = Boolean(exitingIds[q.id]);
+            const isEntering = Boolean(enteringIds[q.id]);
+            return (
+              <button
+                key={q.id}
+                type="button"
+                disabled={isExiting}
+                onClick={() => handleAnswerQuestion(q, idx)}
+                className={`np-card-interactive np-subcard group flex flex-col items-start px-3.5 py-2.5 text-left hover:border-[#254EDB]/40 hover:bg-[#EEF2FF]/70 ${
+                  isExiting ? 'np-fade-out-card pointer-events-none border-[#1F7A5C]/40 bg-[#1F7A5C]/10' : ''
+                } ${!isExiting && isEntering ? 'np-pop-in' : ''}`}
+              >
+                <div className="flex w-full items-center justify-between gap-2">
+                  <span
+                    className={`text-[12.5px] font-semibold ${
+                      isExiting
+                        ? 'text-[#1F7A5C]'
+                        : 'text-[#161615] group-hover:text-[#254EDB]'
+                    }`}
+                  >
+                    {isExiting ? '✓ 已记录这条感受' : q.title}
+                  </span>
+                </div>
+                {!compact && !isExiting && (
+                  <span className="mt-0.5 text-[11px] leading-relaxed text-[#6E6C66]">
+                    {q.hint}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {lastCalibration && !receipt && (
+          <div
+            key={lastCalibration.timestamp}
+            className="np-pop-in mt-3 flex items-start gap-2.5 rounded-xl border border-[#1F7A5C]/30 bg-[#1F7A5C]/[0.08] px-3 py-2.5 text-[11.5px]"
+          >
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#1F7A5C]" />
+            <div className="min-w-0">
+              <div className="font-semibold text-[#1F7A5C]">已记录，正在帮你微调作息建议</div>
+              <div className="mt-0.5 leading-relaxed text-[#161615]">
+                {lastCalibration.explanation}
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
