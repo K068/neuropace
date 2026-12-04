@@ -47,11 +47,27 @@ export function ScheduleScreen({ store, router }: ScheduleScreenProps) {
         </button>
       </div>
 
-      {/* 一句话录入栏 */}
+      {/* 一句话录入栏（本地强语义解析 + 缺项补全） */}
       <NaturalLanguageBar
         compact
-        onParseText={store.parseNaturalLanguage}
+        anchorDateIso={input.anchorDateIso}
+        nowHour={input.nowHour}
+        existingTasks={input.tasks}
         onConfirmTasks={store.addTasks}
+        onAddNap={store.addNap}
+        onAddDrink={(timeHour, kind, mg, label) =>
+          store.addStimulantDrink({ time_hour: timeHour, kind, mg, label })
+        }
+        onMutateTask={(mut) => {
+          if (mut.action === 'delete') {
+            store.removeTask(mut.targetTaskId);
+          } else {
+            store.updateTask(mut.targetTaskId, {
+              ...(mut.newStartHour !== undefined ? { start_time: mut.newStartHour } : {}),
+              ...(mut.newDurationMin !== undefined ? { duration_min: mut.newDurationMin } : {}),
+            });
+          }
+        }}
       />
 
       {/* 小睡窗口与推荐 */}

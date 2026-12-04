@@ -1,4 +1,8 @@
 import type { BehavioralAnchorKind } from '../../core';
+import {
+  type DialogueEngineContext,
+  respondToFeelingDialogue,
+} from '../nlu/feelingDialogueEngine';
 
 export interface FeedbackQuestionItem {
   id: string;
@@ -160,112 +164,33 @@ export interface ParsedFeelingResult {
   understood: boolean;
 }
 
-function parseChineseClockHour(text: string): number | undefined {
-  const colonMatch = text.match(/(\d{1,2})\s*[:：]\s*(\d{2})/);
-  if (colonMatch) {
-    const hh = Number(colonMatch[1]);
-    const mm = Number(colonMatch[2]);
-    if (hh >= 0 && hh <= 23 && mm >= 0 && mm < 60) {
-      return Number((hh + mm / 60).toFixed(2));
-    }
-  }
-
-  const cnMatch = text.match(/(凌晨|早上|早间|上午|中午|午后|下午|傍晚|晚上|深夜|半夜)?\s*(\d{1,2}|[零一二两三四五六七八九十]+)\s*点(半|(\d{1,2}|[零一二三四五]?十?[一二三四五六七八九]?)分?)?/);
-  if (!cnMatch) return undefined;
-
-  const period = cnMatch[1] ?? '';
-  const hourToken = cnMatch[2];
-  const minPart = cnMatch[3] ?? '';
-
-  const cnNumMap: Record<string, number> = {
-    零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5,
-    六: 6, 七: 7, 八: 8, 九: 9, 十: 10, 十一: 11, 十二: 12,
-  };
-  let hh = /^\d+$/.test(hourToken) ? Number(hourToken) : (cnNumMap[hourToken] ?? NaN);
-  if (Number.isNaN(hh)) return undefined;
-
-  if ((period === '下午' || period === '傍晚' || period === '晚上' || period === '深夜') && hh < 12) {
-    hh += 12;
-  } else if (period === '中午' && hh < 11) {
-    hh += 12;
-  } else if ((period === '凌晨' || period === '半夜') && hh === 12) {
-    hh = 0;
-  }
-
-  let mm = 0;
-  if (minPart === '半') {
-    mm = 30;
-  } else if (cnMatch[4] && /^\d+$/.test(cnMatch[4])) {
-    mm = Number(cnMatch[4]);
-  }
-  return Number((Math.max(0, Math.min(23, hh)) + mm / 60).toFixed(2));
-}
-
 export function parseFeelingFeedbackText(
   rawText: string,
-  fallbackHour: number
+  fallbackHour: number,
+  ctx?: Partial<DialogueEngineContext>
 ): ParsedFeelingResult {
-  const text = rawText.trim();
-  if (!text) {
-    return {
-      matchedAnchors: [],
-      replySummary: '写一两句你现在或昨晚的状态，比如“下午3点特别困”或“昨晚躺了半小时没睡着”。',
-      understood: false,
-    };
-  }
-
-  const explicitHour = parseChineseClockHour(text);
-  const matched: ParsedFeelingAnchor[] = [];
-  const addUnique = (kind: BehavioralAnchorKind, label: string, defaultHr?: number) => {
-    if (!matched.some((m) => m.kind === kind)) {
-      matched.push({ kind, hour: explicitHour ?? defaultHr, label });
-    }
+  const fullCtx: DialogueEngineContext = {
+    nowHour: fallbackHour,
+    currentAlertness: ctx?.currentAlertness ?? 65,
+    isSleeping: ctx?.isSleeping ?? false,
+    lastSleepHours: ctx?.lastSleepHours ?? 7.5,
+    chronicDebtPct: ctx?.chronicDebtPct ?? 0,
+    latestBedHour: ctx?.latestBedHour ?? 23.5,
+    recommendedSleepHours: ctx?.recommendedSleepHours ?? 7.5,
+    canNapRecommended: ctx?.canNapRecommended ?? false,
+    napMaxMin: ctx?.napMaxMin ?? 20,
+    canDrinkAllowed: ctx?.canDrinkAllowed ?? true,
+    drinkSleepImpactPct: ctx?.drinkSleepImpactPct ?? 0,
+    stimulantCutoffHour: ctx?.stimulantCutoffHour,
+    stimulantEnabled: ctx?.stimulantEnabled ?? false,
+    recentDrinkCount: ctx?.recentDrinkCount ?? 0,
+    nextTaskTitle: ctx?.nextTaskTitle,
+    maturityScore: ctx?.maturityScore ?? 50,
   };
-
-  // 1. 入睡困难 / 失眠
-  if (/没睡着|睡不着|失眠|翻来覆去|躺.*久|入睡.*慢|睡意.*浅/.test(text)) {
-    addUnique('sleep_onset_over_30m', '识别为「入睡耗时较长」', 23.5);
-  }
-
-  // 2. 深夜越熬越精神
-  if (/半夜.*精神|深夜.*精神|越晚越|不想睡|睡不着.*精神|夜猫子|越熬越|半夜.*兴奋|凌晨.*清醒/.test(text)) {
-    addUnique('midnight_second_wind', '识别为「夜间清醒亢奋」', 23.5);
-  }
-
-  // 3. 午睡发懵 vs 短睡回血
-  if (/午睡|小睡|眯一|打盹/.test(text)) {
-    if (/昏|懵|沉|晕|累|没缓|越睡越/.test(text)) {
-      addUnique('nap_groggy_over_20m', '识别为「午睡后醒来发懵」', fallbackHour);
-    } else if (/好|爽|恢复|回血|清醒|精神|有劲/.test(text)) {
-      addUnique('nap_refreshed', '识别为「短睡后精力恢复」', fallbackHour);
-    }
-  }
-
-  // 4. 下午犯困 / 精力骤降
-  if (/下午.*困|午后.*困|眼皮|打架|断电|犯困|没精神|脑子.*不动|好累|疲惫|想睡|撑不住/.test(text)) {
-    addUnique('afternoon_focus_crash', '识别为「午后/当前明显犯困」', explicitHour ?? fallbackHour);
-  }
-
-  // 5. 早晨自然醒
-  if (/自然醒|闹钟.*前|没响就醒|一睁眼.*清醒|睡得.*踏实|精神很好|很清醒|状态.*好/.test(text)) {
-    if (/醒|早|踏实/.test(text) || matched.length === 0) {
-      addUnique('woke_before_alarm', '识别为「清醒与作息对齐良好」', explicitHour ?? 7.3);
-    }
-  }
-
-  if (matched.length === 0) {
-    return {
-      matchedAnchors: [],
-      replySummary:
-        '我还没有准确抓到你的状态信号，可以换种说法试试，例如：“下午三点特别困”、“昨晚翻来覆去睡不着”或“小睡20分钟后很精神”。',
-      understood: false,
-    };
-  }
-
-  const labels = matched.map((m) => m.label).join('、');
+  const res = respondToFeelingDialogue(rawText, fullCtx);
   return {
-    matchedAnchors: matched,
-    replySummary: `${labels}，已同步写入个人节律模型并更新后续建议。`,
-    understood: true,
+    matchedAnchors: res.matchedAnchors,
+    replySummary: res.replySummary,
+    understood: res.understood,
   };
 }

@@ -1,6 +1,8 @@
 import { Activity, ChevronRight } from 'lucide-react';
+import { useMemo } from 'react';
 import { BehavioralCheckIn } from '../components/shared/BehavioralCheckIn';
 import type { AppRouter } from '../navigation/useAppRouter';
+import type { DialogueEngineContext, DialogueQuickActionKind } from '../nlu/feelingDialogueEngine';
 import type { NeuroPaceStore } from '../state/useNeuroPaceStore';
 import { formatClock } from '../utils/timeFormat';
 
@@ -10,10 +12,66 @@ interface CalibrateScreenProps {
 }
 
 export function CalibrateScreen({ store, router }: CalibrateScreenProps) {
-  const { input, lastCalibration } = store;
+  const { input, output, lastCalibration } = store;
   const params = input.memoryStore.params;
   const maturity = Math.max(0, Math.min(100, input.memoryStore.maturityScore));
   const debtPct = params.chronicDebtL * 100;
+
+  const dialogueContext: DialogueEngineContext = useMemo(() => {
+    const firstSleep = input.sleepBlocks[0];
+    const lastSleepHours = firstSleep ? Math.max(2, firstSleep.end - firstSleep.start) : 7.5;
+    const isSleeping = input.sleepBlocks.some(
+      (sb) => input.nowHour >= sb.start && input.nowHour <= sb.end
+    );
+    const upcoming = output.placements
+      .filter((p) => p.end_hour > input.nowHour)
+      .sort((a, b) => a.start_hour - b.start_hour)[0];
+
+    return {
+      nowHour: input.nowHour,
+      currentAlertness: output.immediateDecision.currentAlertness,
+      isSleeping,
+      lastSleepHours,
+      chronicDebtPct: debtPct,
+      latestBedHour: output.tonightBedtimeDeadline.latestBedHour,
+      recommendedSleepHours: output.tonightBedtimeDeadline.recommendedSleepHours,
+      canNapRecommended: output.immediateDecision.canNapNow.recommended,
+      napMaxMin: output.immediateDecision.canNapNow.maxDurationMin,
+      canDrinkAllowed: output.immediateDecision.canTakeStimulantNow.allowed,
+      drinkSleepImpactPct: output.immediateDecision.canTakeStimulantNow.sleepImpactPct,
+      stimulantCutoffHour: output.stimulantCutoffHour ?? undefined,
+      stimulantEnabled: input.stimulantPlugin.enabled,
+      recentDrinkCount: input.stimulantPlugin.drinks.length,
+      nextTaskTitle: upcoming?.title,
+      maturityScore: maturity,
+    };
+  }, [input, output, debtPct, maturity]);
+
+  const handleQuickAction = (action: DialogueQuickActionKind) => {
+    if (action === 'quick_nap_20') {
+      store.addNap(input.nowHour, dialogueContext.napMaxMin);
+      return;
+    }
+    if (action === 'open_nap_editor') {
+      router.push({
+        kind: 'nap-editor',
+        initialStartHour: input.nowHour,
+        initialDurationMin: dialogueContext.canNapRecommended ? dialogueContext.napMaxMin : 20,
+      });
+      return;
+    }
+    if (action === 'open_sleep_editor') {
+      router.push({ kind: 'sleep-editor' });
+      return;
+    }
+    if (action === 'open_stimulant') {
+      router.push({ kind: 'stimulant-plugin' });
+      return;
+    }
+    if (action === 'open_oscilloscope') {
+      router.push({ kind: 'oscilloscope' });
+    }
+  };
 
   return (
     <div className="space-y-3.5 p-3.5">
@@ -72,8 +130,9 @@ export function CalibrateScreen({ store, router }: CalibrateScreenProps) {
       <BehavioralCheckIn
         memoryStore={input.memoryStore}
         lastCalibration={lastCalibration}
-        nowHour={input.nowHour}
+        dialogueContext={dialogueContext}
         onRecordAnchor={(kind, hour) => store.recordBehavioralAnchor(kind, hour)}
+        onQuickAction={handleQuickAction}
       />
     </div>
   );
