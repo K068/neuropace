@@ -1,5 +1,6 @@
 import { AbilityConstant, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
-import { window } from '@kit.ArkUI';
+import { display, window } from '@kit.ArkUI';
+import { BusinessError } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 
 const DOMAIN = 0x0000;
@@ -9,8 +10,14 @@ export default class EntryAbility extends UIAbility {
     try {
       const sysArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
       const navArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR);
-      const topVp = Math.max(0, Math.round(px2vp(sysArea.topRect.height)));
-      const bottomVp = Math.max(0, Math.round(px2vp(navArea.bottomRect.height)));
+      let density = 3;
+      try {
+        density = display.getDefaultDisplaySync().densityPixels || 3;
+      } catch (_densityErr) {
+        density = 3;
+      }
+      const topVp = Math.max(0, Math.round(sysArea.topRect.height / density));
+      const bottomVp = Math.max(0, Math.round(navArea.bottomRect.height / density));
       AppStorage.setOrCreate('npSafeTopVp', topVp);
       AppStorage.setOrCreate('npSafeBottomVp', bottomVp);
     } catch (err) {
@@ -33,7 +40,7 @@ export default class EntryAbility extends UIAbility {
         return;
       }
 
-      win.setWindowLayoutFullScreen(true).catch((e: Error) => {
+      win.setWindowLayoutFullScreen(true).catch((e: BusinessError) => {
         hilog.warn(DOMAIN, 'NeuroPace', 'setWindowLayoutFullScreen error: %{public}s', e.message);
       });
 
@@ -42,7 +49,7 @@ export default class EntryAbility extends UIAbility {
         statusBarContentColor: '#161615',
         navigationBarColor: '#00000000',
         navigationBarContentColor: '#161615'
-      }).catch((e: Error) => {
+      }).catch((e: BusinessError) => {
         hilog.warn(DOMAIN, 'NeuroPace', 'setWindowSystemBarProperties error: %{public}s', e.message);
       });
 

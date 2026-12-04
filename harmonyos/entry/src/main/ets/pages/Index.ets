@@ -89,7 +89,7 @@ struct Index {
       `document.documentElement.style.setProperty('--np-safe-bottom', '${this.safeBottomVp}px');`;
     try {
       this.webController.runJavaScript(js);
-    } catch {
+    } catch (_err) {
       // Ignore before WebView page finishes initializing
     }
   }
@@ -104,7 +104,7 @@ struct Index {
         this.webController.backward();
         return true;
       }
-    } catch {
+    } catch (_err) {
       // Fall through to system back behavior
     }
     return false;
@@ -157,7 +157,7 @@ struct Index {
             response.setReasonMessage('OK');
             response.setResponseIsReady(true);
             return response;
-          } catch {
+          } catch (_err) {
             return null;
           }
         })
