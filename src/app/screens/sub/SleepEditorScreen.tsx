@@ -1,5 +1,6 @@
 import { Moon } from 'lucide-react';
-import { HardwareFader } from '../../../prototype/HardwareFader';
+import { GlassSlider } from '../../components/shared/GlassSlider';
+import { TimePickerControl } from '../../components/shared/TimePickerControl';
 import type { NeuroPaceStore } from '../../state/useNeuroPaceStore';
 import { sanitizeUiText } from '../../utils/plainCopy';
 import { dayTag, formatClock, formatDayClock, getDayIndex } from '../../utils/timeFormat';
@@ -39,47 +40,64 @@ export function SleepEditorScreen({ store }: SleepEditorScreenProps) {
           const maxStart = idx === 0 ? 5 : 27;
 
           return (
-            <section key={sb.id} className="np-glass-card space-y-3.5 p-4">
-              <div className="flex items-center justify-between">
+            <section key={sb.id} className="np-glass-card space-y-4 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-[14px] font-bold text-[#161615]">
                     {idx === 0 ? '昨晚睡眠记录' : `${dayTag(getDayIndex(sb.start))}晚上计划`}
                   </h3>
-                  <p className="text-[11px] text-[#6E6C66]">拖动滑块调整入睡时间与睡眠长度</p>
+                  <p className="text-[11px] text-[#6E6C66]">点击时间可呼出系统选时器，时长支持点击数值输入</p>
                 </div>
                 <span className="rounded-full bg-[#254EDB]/10 px-3 py-1 text-[11px] font-semibold text-[#254EDB] tabular-nums">
                   {formatDayClock(sb.start)} – {formatClock(sb.end)} ({duration.toFixed(1)}h)
                 </span>
               </div>
 
-              <HardwareFader
+              <TimePickerControl
                 label="几点睡"
                 value={Math.max(minStart, Math.min(maxStart, localStart))}
                 min={minStart}
                 max={maxStart}
-                step={0.5}
-                displayValue={formatClock(dayBase + localStart)}
-                bubbleText={formatClock(dayBase + localStart)}
+                stepMin={15}
                 activeColor="#254EDB"
-                tickCount={8}
-                majorEvery={2}
+                helperText={`约 ${formatClock(sb.end)} 醒来`}
+                quickPresets={
+                  idx === 0
+                    ? [
+                        { label: '00:00', hour24: 0 },
+                        { label: '00:30', hour24: 0.5 },
+                        { label: '01:00', hour24: 1 },
+                        { label: '02:00', hour24: 2 },
+                      ]
+                    : [
+                        { label: '22:30', hour24: 22.5 },
+                        { label: '23:00', hour24: 23 },
+                        { label: '23:30', hour24: 23.5 },
+                        { label: '00:30', hour24: 0.5 },
+                      ]
+                }
                 onChange={(nextLocal) => {
                   const nextStart = dayBase + nextLocal;
                   store.updateSleepBlockRange(sb.id, nextStart, nextStart + duration);
                 }}
               />
 
-              <HardwareFader
+              <GlassSlider
                 label="睡多久"
                 value={duration}
                 min={4.5}
                 max={10.5}
                 step={0.5}
+                unit="小时"
                 displayValue={`${duration.toFixed(1)} 小时`}
-                bubbleText={`${duration.toFixed(1)}h`}
                 activeColor="#161615"
-                tickCount={12}
-                majorEvery={4}
+                quickPresets={[
+                  { label: '6小时', value: 6 },
+                  { label: '7小时', value: 7 },
+                  { label: '7.5小时', value: 7.5 },
+                  { label: '8小时', value: 8 },
+                  { label: '9小时', value: 9 },
+                ]}
                 onChange={(nextDur) => {
                   store.updateSleepBlockRange(sb.id, sb.start, sb.start + nextDur);
                 }}

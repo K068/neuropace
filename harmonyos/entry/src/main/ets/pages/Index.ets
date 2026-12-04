@@ -12,9 +12,14 @@ interface SafeAreaPayload {
 
 class HarmonyJsBridge {
   private readSafeArea: () => SafeAreaPayload;
+  private updateBackState: (canGoBack: boolean) => void;
 
-  constructor(readSafeArea: () => SafeAreaPayload) {
+  constructor(
+    readSafeArea: () => SafeAreaPayload,
+    updateBackState: (canGoBack: boolean) => void
+  ) {
     this.readSafeArea = readSafeArea;
+    this.updateBackState = updateBackState;
   }
 
   copyText(text: string): boolean {
@@ -31,6 +36,10 @@ class HarmonyJsBridge {
 
   getSafeArea(): string {
     return JSON.stringify(this.readSafeArea());
+  }
+
+  setCanGoBack(canGoBack: boolean): void {
+    this.updateBackState(Boolean(canGoBack));
   }
 }
 
@@ -76,13 +85,19 @@ struct Index {
 
   @StorageProp('npSafeTopVp') @Watch('onSafeAreaChanged') safeTopVp: number = 0;
   @StorageProp('npSafeBottomVp') @Watch('onSafeAreaChanged') safeBottomVp: number = 0;
+  private canWebGoBack: boolean = false;
 
-  private jsBridge: HarmonyJsBridge = new HarmonyJsBridge((): SafeAreaPayload => {
-    return {
-      top: this.safeTopVp,
-      bottom: this.safeBottomVp
-    };
-  });
+  private jsBridge: HarmonyJsBridge = new HarmonyJsBridge(
+    (): SafeAreaPayload => {
+      return {
+        top: this.safeTopVp,
+        bottom: this.safeBottomVp
+      };
+    },
+    (canGoBack: boolean): void => {
+      this.canWebGoBack = canGoBack;
+    }
+  );
 
   private pushSafeAreaToWeb(): void {
     const js = `document.documentElement.style.setProperty('--np-safe-top', '${this.safeTopVp}px');` +
@@ -99,6 +114,16 @@ struct Index {
   }
 
   onBackPress(): boolean {
+    if (this.canWebGoBack) {
+      try {
+        this.webController.runJavaScript(
+          'if (window.__NEUROPACE_HANDLE_BACK__) { window.__NEUROPACE_HANDLE_BACK__(); }'
+        );
+      } catch (_err) {
+        // Ignore JS dispatch failure
+      }
+      return true;
+    }
     try {
       if (this.webController.accessBackward()) {
         this.webController.backward();
@@ -127,7 +152,7 @@ struct Index {
         .javaScriptProxy({
           object: this.jsBridge,
           name: '__NEUROPACE_HARMONY__',
-          methodList: ['copyText', 'getSafeArea'],
+          methodList: ['copyText', 'getSafeArea', 'setCanGoBack'],
           controller: this.webController
         })
         .onInterceptRequest((event) => {

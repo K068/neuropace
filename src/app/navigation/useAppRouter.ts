@@ -7,6 +7,7 @@ export type SubScreenRoute =
   | { kind: 'oscilloscope' }
   | { kind: 'task-detail'; taskId: string }
   | { kind: 'task-create' }
+  | { kind: 'nap-editor'; napId?: string; initialStartHour?: number; initialDurationMin?: number }
   | { kind: 'briefing' }
   | { kind: 'stimulant-plugin' }
   | { kind: 'sleep-editor' }
@@ -37,6 +38,8 @@ export function getSubScreenTitle(route: SubScreenRoute): string {
       return '日程详情与调整';
     case 'task-create':
       return '新建日程';
+    case 'nap-editor':
+      return '自定义小睡计划';
     case 'briefing':
       return '今日精力总结';
     case 'stimulant-plugin':

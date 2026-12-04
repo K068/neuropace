@@ -1,7 +1,8 @@
 import { Lock, LockOpen, Plus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { CognitiveLoadLevel } from '../../../core';
-import { HardwareFader } from '../../../prototype/HardwareFader';
+import { GlassSlider } from '../../components/shared/GlassSlider';
+import { TimePickerControl } from '../../components/shared/TimePickerControl';
 import type { AppRouter } from '../../navigation/useAppRouter';
 import type { NeuroPaceStore } from '../../state/useNeuroPaceStore';
 import { formatClock, formatDayClock } from '../../utils/timeFormat';
@@ -119,19 +120,24 @@ export function TaskCreateScreen({ store, router }: TaskCreateScreenProps) {
           </div>
         </div>
 
-        <HardwareFader
+        <TimePickerControl
           label="计划开始时间"
           value={startHour}
           min={0}
-          max={70}
-          step={0.5}
-          displayValue={`${formatDayClock(startHour)} – ${formatClock(
+          max={71.5}
+          stepMin={15}
+          showDaySelector={true}
+          anchorDateIso={input.anchorDateIso}
+          activeColor="#254EDB"
+          helperText={`${formatDayClock(startHour)} – ${formatClock(
             startHour + durationMin / 60
           )}`}
-          bubbleText={formatDayClock(startHour)}
-          activeColor="#254EDB"
-          tickCount={12}
-          majorEvery={4}
+          quickPresets={[
+            { label: '09:00', hour24: 9 },
+            { label: '13:30', hour24: 13.5 },
+            { label: '15:30', hour24: 15.5 },
+            { label: '19:30', hour24: 19.5 },
+          ]}
           onChange={setStartHour}
         />
 
@@ -151,25 +157,23 @@ export function TaskCreateScreen({ store, router }: TaskCreateScreenProps) {
           </span>
         </div>
 
-        <div>
-          <div className="mb-1.5 text-[11.5px] font-medium text-[#6E6C66]">需要多久</div>
-          <div className="grid grid-cols-4 gap-2">
-            {[30, 60, 90, 120].map((dur) => (
-              <button
-                key={dur}
-                type="button"
-                onClick={() => setDurationMin(dur)}
-                className={`np-press rounded-xl border py-1.5 text-[11.5px] font-semibold tabular-nums ${
-                  durationMin === dur
-                    ? 'border-[#161615] bg-[#161615] text-[#FAF9F6]'
-                    : 'border-black/[0.06] bg-white/75 text-[#161615]'
-                }`}
-              >
-                {dur}分钟
-              </button>
-            ))}
-          </div>
-        </div>
+        <GlassSlider
+          label="需要多久"
+          value={durationMin}
+          min={15}
+          max={360}
+          step={15}
+          unit="分钟"
+          displayValue={`${durationMin} 分钟`}
+          activeColor="#161615"
+          quickPresets={[
+            { label: '30分钟', value: 30 },
+            { label: '60分钟', value: 60 },
+            { label: '90分钟', value: 90 },
+            { label: '120分钟', value: 120 },
+          ]}
+          onChange={(nextDur) => setDurationMin(Math.round(nextDur))}
+        />
       </div>
 
       <button

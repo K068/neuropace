@@ -8,6 +8,7 @@ import type { NeuroPaceStore } from '../../state/useNeuroPaceStore';
 import { BackupScreen } from './BackupScreen';
 import { BriefingScreen } from './BriefingScreen';
 import { IcsSyncScreen } from './IcsSyncScreen';
+import { NapEditorScreen } from './NapEditorScreen';
 import { OscilloscopeScreen } from './OscilloscopeScreen';
 import { SleepEditorScreen } from './SleepEditorScreen';
 import { StimulantPluginScreen } from './StimulantPluginScreen';
@@ -49,6 +50,15 @@ export function SubScreenRenderer({
             <TaskDetailScreen taskId={route.taskId} store={store} router={router} />
           )}
           {route.kind === 'task-create' && <TaskCreateScreen store={store} router={router} />}
+          {route.kind === 'nap-editor' && (
+            <NapEditorScreen
+              store={store}
+              router={router}
+              napId={route.napId}
+              initialStartHour={route.initialStartHour}
+              initialDurationMin={route.initialDurationMin}
+            />
+          )}
           {route.kind === 'briefing' && <BriefingScreen store={store} />}
           {route.kind === 'stimulant-plugin' && <StimulantPluginScreen store={store} />}
           {route.kind === 'sleep-editor' && <SleepEditorScreen store={store} />}

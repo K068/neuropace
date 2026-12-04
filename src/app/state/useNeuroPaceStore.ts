@@ -234,18 +234,39 @@ export function useNeuroPaceStore() {
     });
   }, [output.optimizedPlacements]);
 
-  const addNap = useCallback((startHour: number, durationMin = 20, label = '科学小睡补丁') => {
+  const addNap = useCallback((startHour: number, durationMin = 20, label?: string) => {
+    const cleanDur = Math.round(Math.max(10, Math.min(180, durationMin)));
     const item: NapPlanItem = {
       id: `nap-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       start_hour: Number(startHour.toFixed(2)),
-      duration_min: durationMin,
-      label,
+      duration_min: cleanDur,
+      label: label ?? `${cleanDur}分钟小睡`,
     };
     setInput((prev) => ({
       ...prev,
       naps: [...prev.naps, item],
     }));
   }, []);
+
+  const updateNap = useCallback(
+    (napId: string, startHour: number, durationMin: number, label?: string) => {
+      const cleanDur = Math.round(Math.max(10, Math.min(180, durationMin)));
+      setInput((prev) => ({
+        ...prev,
+        naps: prev.naps.map((n) =>
+          n.id === napId
+            ? {
+                ...n,
+                start_hour: Number(startHour.toFixed(2)),
+                duration_min: cleanDur,
+                label: label ?? `${cleanDur}分钟小睡`,
+              }
+            : n
+        ),
+      }));
+    },
+    []
+  );
 
   const removeNap = useCallback((napId: string) => {
     setInput((prev) => ({
@@ -482,6 +503,7 @@ export function useNeuroPaceStore() {
     toggleTaskFixed,
     applyOptimizedSchedule,
     addNap,
+    updateNap,
     removeNap,
     toggleStimulantPlugin,
     addStimulantDrink,

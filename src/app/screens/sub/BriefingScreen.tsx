@@ -48,7 +48,7 @@ export function BriefingScreen({ store }: BriefingScreenProps) {
             {copiedFull ? '已复制' : '复制全文'}
           </button>
         </div>
-        <pre className="np-subcard whitespace-pre-wrap p-3 font-sans text-[12px] leading-relaxed text-[#161615]">
+        <pre className="np-subcard np-selectable whitespace-pre-wrap p-3 font-sans text-[12px] leading-relaxed text-[#161615]">
           {fullText}
         </pre>
       </section>

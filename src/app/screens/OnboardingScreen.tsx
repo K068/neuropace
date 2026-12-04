@@ -17,9 +17,9 @@ import {
   Sunrise,
   Sunset,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { HardwareFader } from '../../prototype/HardwareFader';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AmbientOrbs } from '../components/shared/AmbientOrbs';
+import { TimePickerControl } from '../components/shared/TimePickerControl';
 import {
   BUSY_SLEEP_PRESETS,
   DEFAULT_BUSY_SLEEP,
@@ -33,11 +33,11 @@ import {
   evaluateOnboardingState,
 } from '../onboarding/adaptiveQuestionnaire';
 import type { NeuroPaceStore } from '../state/useNeuroPaceStore';
-import { formatClock } from '../utils/timeFormat';
 
 interface OnboardingScreenProps {
   store: NeuroPaceStore;
   isMobileViewport: boolean;
+  onBackStateChange?: (canGoBack: boolean, handleBackFn: (() => void) | null) => void;
 }
 
 type OnboardingStage = 'welcome' | 'questions' | 'summary';
@@ -179,7 +179,11 @@ function clearQuestionAnswer(
   return next;
 }
 
-export function OnboardingScreen({ store, isMobileViewport }: OnboardingScreenProps) {
+export function OnboardingScreen({
+  store,
+  isMobileViewport,
+  onBackStateChange,
+}: OnboardingScreenProps) {
   const [stage, setStage] = useState<OnboardingStage>('welcome');
   const [answers, setAnswers] = useState<OnboardingAnswers>({});
   const [history, setHistory] = useState<OnboardingQuestionId[]>([]);
@@ -222,7 +226,7 @@ export function OnboardingScreen({ store, isMobileViewport }: OnboardingScreenPr
     setStage('questions');
   };
 
-  const handleBack = () => {
+  const handleBack = useCallback(() => {
     if (advanceTimerRef.current !== null) {
       window.clearTimeout(advanceTimerRef.current);
       advanceTimerRef.current = null;
@@ -244,7 +248,15 @@ export function OnboardingScreen({ store, isMobileViewport }: OnboardingScreenPr
     setAnswers((prev) => clearQuestionAnswer(prev, activeQuestionId));
     setHistory((prev) => prev.slice(0, -1));
     setActiveQuestionId(prevId);
-  };
+  }, [stage, history, activeQuestionId]);
+
+  useEffect(() => {
+    const canGoBack = stage !== 'welcome';
+    onBackStateChange?.(canGoBack, canGoBack ? handleBack : null);
+    return () => {
+      onBackStateChange?.(false, null);
+    };
+  }, [stage, handleBack, onBackStateChange]);
 
   const handleConfirmSleepRange = () => {
     const nextAnswers: OnboardingAnswers = {
@@ -481,31 +493,23 @@ export function OnboardingScreen({ store, isMobileViewport }: OnboardingScreenPr
                     </div>
                   </div>
 
-                  <div className="np-subcard space-y-3.5 p-3.5">
-                    <HardwareFader
+                  <div className="np-subcard space-y-4 p-3.5">
+                    <TimePickerControl
                       label="平时大约几点睡"
                       value={draftBedHour}
                       min={19.5}
                       max={27.5}
-                      step={0.5}
-                      displayValue={formatClock(draftBedHour)}
-                      bubbleText={formatClock(draftBedHour)}
+                      stepMin={30}
                       activeColor="#254EDB"
-                      tickCount={9}
-                      majorEvery={4}
                       onChange={setDraftBedHour}
                     />
-                    <HardwareFader
+                    <TimePickerControl
                       label="平时大约几点起"
                       value={draftWakeHour}
                       min={4.5}
                       max={12.0}
-                      step={0.5}
-                      displayValue={formatClock(draftWakeHour)}
-                      bubbleText={formatClock(draftWakeHour)}
+                      stepMin={30}
                       activeColor="#1F7A5C"
-                      tickCount={9}
-                      majorEvery={4}
                       onChange={setDraftWakeHour}
                     />
                     <div className="flex items-center justify-between border-t border-black/[0.06] pt-2.5 text-[11.5px]">

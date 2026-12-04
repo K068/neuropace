@@ -1,6 +1,7 @@
 import { AlertTriangle, CheckCircle2, Lock, LockOpen, Sparkles, Trash2 } from 'lucide-react';
 import type { CognitiveLoadLevel } from '../../../core';
-import { HardwareFader } from '../../../prototype/HardwareFader';
+import { GlassSlider } from '../../components/shared/GlassSlider';
+import { TimePickerControl } from '../../components/shared/TimePickerControl';
 import type { AppRouter } from '../../navigation/useAppRouter';
 import type { NeuroPaceStore } from '../../state/useNeuroPaceStore';
 import { sanitizeUiText } from '../../utils/plainCopy';
@@ -168,46 +169,44 @@ export function TaskDetailScreen({ taskId, store, router }: TaskDetailScreenProp
           </div>
         </div>
 
-        <HardwareFader
+        <TimePickerControl
           label="开始时间"
           value={startVal}
           min={0}
-          max={70}
-          step={0.5}
-          displayValue={`${formatDayClock(startVal)} – ${formatClock(
+          max={71.5}
+          stepMin={15}
+          showDaySelector={true}
+          anchorDateIso={input.anchorDateIso}
+          activeColor={isRisk ? '#FF4D00' : '#254EDB'}
+          helperText={`${formatDayClock(startVal)} – ${formatClock(
             startVal + task.duration_min / 60
           )}`}
-          bubbleText={formatDayClock(startVal)}
-          activeColor={isRisk ? '#FF4D00' : '#254EDB'}
-          tickCount={12}
-          majorEvery={4}
+          quickPresets={[
+            { label: '09:00', hour24: 9 },
+            { label: '13:30', hour24: 13.5 },
+            { label: '15:30', hour24: 15.5 },
+            { label: '19:30', hour24: 19.5 },
+          ]}
           onChange={(next) => store.updateTask(task.id, { start_time: next })}
         />
 
-        <div>
-          <div className="mb-1.5 flex items-center justify-between text-[11.5px]">
-            <span className="text-[#6E6C66]">预计耗时</span>
-            <span className="font-semibold text-[#161615] tabular-nums">
-              {task.duration_min} 分钟
-            </span>
-          </div>
-          <div className="grid grid-cols-4 gap-2">
-            {[30, 60, 90, 120].map((dur) => (
-              <button
-                key={dur}
-                type="button"
-                onClick={() => store.updateTask(task.id, { duration_min: dur })}
-                className={`np-press rounded-xl border py-1.5 text-[11.5px] font-semibold tabular-nums ${
-                  task.duration_min === dur
-                    ? 'border-[#161615] bg-[#161615] text-[#FAF9F6]'
-                    : 'border-black/[0.06] bg-white/75 text-[#161615]'
-                }`}
-              >
-                {dur}分钟
-              </button>
-            ))}
-          </div>
-        </div>
+        <GlassSlider
+          label="预计耗时"
+          value={task.duration_min}
+          min={15}
+          max={360}
+          step={15}
+          unit="分钟"
+          displayValue={`${task.duration_min} 分钟`}
+          activeColor="#161615"
+          quickPresets={[
+            { label: '30分钟', value: 30 },
+            { label: '60分钟', value: 60 },
+            { label: '90分钟', value: 90 },
+            { label: '120分钟', value: 120 },
+          ]}
+          onChange={(nextDur) => store.updateTask(task.id, { duration_min: Math.round(nextDur) })}
+        />
       </div>
 
       <button

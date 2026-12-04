@@ -1,5 +1,9 @@
-import { useEffect, useState } from 'react';
-import { getPlatformRuntime, initNativeShell } from './app/bridge/platformBridge';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  getPlatformRuntime,
+  initNativeShell,
+  notifyNativeBackState,
+} from './app/bridge/platformBridge';
 import {
   PreviewDeviceSwitcher,
   type PreviewViewportMode,
@@ -11,16 +15,68 @@ import { MobileDecisionShell } from './app/shells/MobileDecisionShell';
 import { useNeuroPaceStore } from './app/state/useNeuroPaceStore';
 import { useDeviceMode } from './prototype/useDeviceMode';
 
+declare global {
+  interface Window {
+    __NEUROPACE_HANDLE_BACK__?: () => boolean;
+  }
+}
+
 export function App() {
   const store = useNeuroPaceStore();
   const router = useAppRouter('today');
   const { device } = useDeviceMode();
   const runtime = getPlatformRuntime();
   const [previewMode, setPreviewMode] = useState<PreviewViewportMode>('auto');
+  const [onboardingBack, setOnboardingBack] = useState<{
+    canGoBack: boolean;
+    handler: (() => void) | null;
+  }>({ canGoBack: false, handler: null });
 
   useEffect(() => {
     void initNativeShell();
   }, []);
+
+  const handleOnboardingBackChange = useCallback(
+    (canGoBack: boolean, handler: (() => void) | null) => {
+      setOnboardingBack((prev) => {
+        if (prev.canGoBack === canGoBack && prev.handler === handler) return prev;
+        return { canGoBack, handler };
+      });
+    },
+    []
+  );
+
+  const isOnboarding = !store.hasCompletedOnboarding;
+  const canGoBackInApp = isOnboarding
+    ? onboardingBack.canGoBack
+    : router.stack.length > 0 || router.activeTab !== 'today';
+
+  useEffect(() => {
+    notifyNativeBackState(canGoBackInApp);
+
+    window.__NEUROPACE_HANDLE_BACK__ = () => {
+      if (isOnboarding) {
+        if (onboardingBack.canGoBack && onboardingBack.handler) {
+          onboardingBack.handler();
+          return true;
+        }
+        return false;
+      }
+      if (router.stack.length > 0) {
+        router.pop();
+        return true;
+      }
+      if (router.activeTab !== 'today') {
+        router.switchTab('today');
+        return true;
+      }
+      return false;
+    };
+
+    return () => {
+      delete window.__NEUROPACE_HANDLE_BACK__;
+    };
+  }, [canGoBackInApp, isOnboarding, onboardingBack, router]);
 
   const resolvedDevice =
     runtime === 'capacitor' || runtime === 'harmony'
@@ -31,14 +87,21 @@ export function App() {
           ? device
           : previewMode;
 
-  const isOnboarding = !store.hasCompletedOnboarding;
   const mobileScreen = isOnboarding ? (
-    <OnboardingScreen store={store} isMobileViewport={true} />
+    <OnboardingScreen
+      store={store}
+      isMobileViewport={true}
+      onBackStateChange={handleOnboardingBackChange}
+    />
   ) : (
     <MobileDecisionShell store={store} router={router} />
   );
   const desktopScreen = isOnboarding ? (
-    <OnboardingScreen store={store} isMobileViewport={false} />
+    <OnboardingScreen
+      store={store}
+      isMobileViewport={false}
+      onBackStateChange={handleOnboardingBackChange}
+    />
   ) : (
     <DesktopSandboxShell store={store} router={router} />
   );

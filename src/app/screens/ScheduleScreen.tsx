@@ -54,13 +54,29 @@ export function ScheduleScreen({ store, router }: ScheduleScreenProps) {
         onConfirmTasks={store.addTasks}
       />
 
-      {/* 午间小睡建议 */}
-      {output.napPatches.length > 0 && (
-        <section className="np-glass-card border-[#1F7A5C]/25 bg-[#1F7A5C]/[0.05] p-3.5">
-          <div className="mb-2 flex items-center justify-between">
-            <h3 className="text-[13px] font-bold text-[#1F7A5C]">午间小睡恢复建议</h3>
-            <span className="text-[11px] text-[#1F7A5C]">利用日程空隙回血</span>
+      {/* 小睡窗口与推荐 */}
+      <section className="np-glass-card border-[#1F7A5C]/25 bg-[#1F7A5C]/[0.05] p-3.5">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <div>
+            <h3 className="text-[13px] font-bold text-[#1F7A5C]">小睡休息安排</h3>
+            <span className="text-[11px] text-[#6E6C66]">支持自由设定开始时刻与时长（10～120 分钟）</span>
           </div>
+          <button
+            type="button"
+            onClick={() =>
+              router.push({
+                kind: 'nap-editor',
+                initialStartHour: output.napPatches[0]?.start_hour ?? input.nowHour,
+                initialDurationMin: output.napPatches[0]?.duration_min ?? 20,
+              })
+            }
+            className="np-press shrink-0 rounded-full border border-[#1F7A5C]/35 bg-white/85 px-3 py-1 text-[11.5px] font-semibold text-[#1F7A5C]"
+          >
+            + 自定义小睡
+          </button>
+        </div>
+
+        {output.napPatches.length > 0 && (
           <div className="space-y-2">
             {output.napPatches.slice(0, 2).map((np, idx) => (
               <div
@@ -69,10 +85,10 @@ export function ScheduleScreen({ store, router }: ScheduleScreenProps) {
               >
                 <div className="min-w-0 flex-1">
                   <div className="text-[12.5px] font-semibold text-[#161615] tabular-nums">
-                    {formatDayClock(np.start_hour)} · 小睡 20 分钟（醒后精力提升 +{np.alertnessGainAfter2h}%）
+                    推荐 {formatDayClock(np.start_hour)} · {np.duration_min} 分钟（醒后精力 +{np.alertnessGainAfter2h}%）
                   </div>
                   <p className="mt-0.5 text-[11px] text-[#6E6C66]">
-                    比睡 50 分钟更不容易醒后发懵，也不会影响晚上睡眠
+                    浅睡眠快速回血，醒后不容易发懵
                   </p>
                 </div>
                 <button
@@ -80,29 +96,33 @@ export function ScheduleScreen({ store, router }: ScheduleScreenProps) {
                   onClick={() => store.addNap(np.start_hour, np.duration_min)}
                   className="np-press shrink-0 rounded-full bg-[#1F7A5C] px-3 py-1 text-[11.5px] font-semibold text-[#FAF9F6]"
                 >
-                  + 加入日程
+                  + 一键加入
                 </button>
               </div>
             ))}
           </div>
-        </section>
-      )}
+        )}
+      </section>
 
-      {/* 已安排小睡标签 */}
+      {/* 已安排小睡标签（点击可修改时间与时长） */}
       {input.naps.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {input.naps.map((n) => (
             <span
               key={n.id}
-              className="np-pop-in inline-flex items-center gap-1.5 rounded-full border border-[#1F7A5C]/30 bg-white/80 px-3 py-1 text-[11.5px] font-medium text-[#1F7A5C] tabular-nums"
+              className="np-pop-in inline-flex items-center gap-1.5 rounded-full border border-[#1F7A5C]/30 bg-white/85 px-3 py-1 text-[11.5px] font-medium text-[#1F7A5C] tabular-nums"
             >
-              <span>
-                小睡 {formatDayClock(n.start_hour)} ({n.duration_min}分钟)
-              </span>
+              <button
+                type="button"
+                onClick={() => router.push({ kind: 'nap-editor', napId: n.id })}
+                className="font-semibold hover:underline"
+              >
+                小睡 {formatDayClock(n.start_hour)} ({n.duration_min}分钟) ✎
+              </button>
               <button
                 type="button"
                 onClick={() => store.removeNap(n.id)}
-                className="text-[#8C8980] hover:text-[#FF4D00]"
+                className="ml-0.5 text-[#8C8980] hover:text-[#FF4D00]"
                 aria-label="移除小睡"
               >
                 ×

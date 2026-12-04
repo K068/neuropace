@@ -1,5 +1,5 @@
 import { Activity, CalendarCheck, Compass, User } from 'lucide-react';
-import { HardwareFader } from '../../prototype/HardwareFader';
+import { GlassSlider } from '../components/shared/GlassSlider';
 import { AmbientOrbs } from '../components/shared/AmbientOrbs';
 import {
   PRIMARY_TABS,
@@ -111,17 +111,16 @@ export function DesktopSandboxShell({ store, router }: DesktopSandboxShellProps)
             </div>
           </div>
 
-          <HardwareFader
-            label={store.isLiveTime ? '时间预览（当前实时同步）' : '时间预览（预演模式）'}
+          <GlassSlider
+            label={store.isLiveTime ? '时间预览（实时）' : '时间预览（预演）'}
             value={input.nowHour}
             min={0}
-            max={71}
+            max={71.5}
             step={0.5}
+            valueKind="clock"
             displayValue={formatDayClock(input.nowHour)}
-            bubbleText={formatDayClock(input.nowHour)}
             activeColor="#254EDB"
-            tickCount={8}
-            majorEvery={4}
+            showSteppers={false}
             onChange={store.setNowHour}
           />
           {!store.isLiveTime && (

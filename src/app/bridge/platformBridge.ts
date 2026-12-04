@@ -6,6 +6,15 @@ export type PlatformRuntime = 'web' | 'tauri' | 'capacitor' | 'harmony';
 interface HarmonyNativeBridge {
   copyText?: (text: string) => boolean;
   getSafeArea?: () => string;
+  setCanGoBack?: (canGoBack: boolean) => void;
+}
+
+export function notifyNativeBackState(canGoBack: boolean): void {
+  try {
+    getHarmonyBridge()?.setCanGoBack?.(canGoBack);
+  } catch {
+    // Ignore outside HarmonyOS native container
+  }
 }
 
 function getHarmonyBridge(): HarmonyNativeBridge | null {

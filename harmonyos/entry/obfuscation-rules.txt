@@ -9,3 +9,4 @@
 -keep-property-name
 copyText
 getSafeArea
+setCanGoBack

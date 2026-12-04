@@ -310,14 +310,45 @@ export function TodayScreen({ variant, store, router }: TodayScreenProps) {
           <p className="mt-1.5 text-[11.5px] leading-relaxed text-[#6E6C66]">
             {sanitizeUiText(decision.canNapNow.reason)}
           </p>
-          {decision.canNapNow.recommended && (
+          <div className="mt-2.5 flex flex-wrap gap-2">
+            {decision.canNapNow.recommended && (
+              <button
+                type="button"
+                onClick={() => store.addNap(input.nowHour, decision.canNapNow.maxDurationMin)}
+                className="np-press flex-1 rounded-xl bg-[#1F7A5C] px-3 py-2 text-[12px] font-semibold text-[#FAF9F6]"
+              >
+                + 立即记 {decision.canNapNow.maxDurationMin} 分钟
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => store.addNap(input.nowHour, decision.canNapNow.maxDurationMin)}
-              className="np-press mt-2.5 w-full rounded-xl bg-[#1F7A5C] py-2 text-[12px] font-semibold text-[#FAF9F6]"
+              onClick={() =>
+                router.push({
+                  kind: 'nap-editor',
+                  initialStartHour: input.nowHour,
+                  initialDurationMin: decision.canNapNow.recommended
+                    ? decision.canNapNow.maxDurationMin
+                    : 20,
+                })
+              }
+              className="np-press flex-1 rounded-xl border border-[#1F7A5C]/30 bg-white/85 px-3 py-2 text-[12px] font-semibold text-[#1F7A5C]"
             >
-              + 记一次 {decision.canNapNow.maxDurationMin} 分钟小睡
+              自定义小睡时间
             </button>
+          </div>
+          {input.naps.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1.5 border-t border-black/[0.06] pt-2">
+              {input.naps.map((n) => (
+                <button
+                  key={n.id}
+                  type="button"
+                  onClick={() => router.push({ kind: 'nap-editor', napId: n.id })}
+                  className="np-press rounded-full bg-[#1F7A5C]/12 px-2.5 py-1 text-[10.5px] font-semibold text-[#1F7A5C] tabular-nums"
+                >
+                  已排 {formatDayClock(n.start_hour)} · {n.duration_min}分 ✎
+                </button>
+              ))}
+            </div>
           )}
         </div>
 
