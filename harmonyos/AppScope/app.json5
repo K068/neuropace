@@ -1,6 +1,6 @@
 {
   "app": {
-    "bundleName": "com.neuropace.app",
+    "bundleName": "com.neuropace.hm",
     "vendor": "neuropace",
     "versionCode": 1000000,
     "versionName": "1.0.0",
