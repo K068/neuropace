@@ -7,7 +7,14 @@ import type {
   ScheduledTaskPlacement,
   ScheduleTaskItem,
 } from '../../../core';
-import { cognitiveLoadMeta, formatClock, formatDayClock } from '../../utils/timeFormat';
+import { sanitizeUiText } from '../../utils/plainCopy';
+import {
+  cognitiveLoadMeta,
+  formatClock,
+  formatDayClock,
+  formatTimeSpan,
+  getDayIndex,
+} from '../../utils/timeFormat';
 
 interface TaskScheduleTrackProps {
   placements: ScheduledTaskPlacement[];
@@ -40,6 +47,9 @@ export function TaskScheduleTrack({
   const [startHour, setStartHour] = useState(14);
   const [durationMin, setDurationMin] = useState(90);
 
+  const selectedDayIdx = getDayIndex(startHour);
+  const selectedClockStr = formatClock(startHour);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = title.trim();
@@ -57,12 +67,12 @@ export function TaskScheduleTrack({
 
   return (
     <div className="space-y-3">
-      {/* 20m vs 50m 缝隙小睡量化补丁 */}
+      {/* 20 分钟午间短睡建议 */}
       {napPatches.length > 0 && (
         <div className="rounded-sm border border-[#1F7A5C]/30 bg-[#1F7A5C]/[0.04] p-3">
           <div className="mb-1.5 flex items-center justify-between gap-2">
-            <span className="mono-tag text-[#1F7A5C]">NAP PATCH · 20M VS 50M</span>
-            <span className="text-[11px] font-medium text-[#1F7A5C]">科学小睡缝隙补丁</span>
+            <span className="text-[11px] font-bold text-[#1F7A5C]">午间短睡建议</span>
+            <span className="text-[11px] text-[#6E6C66]">短睡 20 分钟更不容易醒后发懵</span>
           </div>
           <div className="space-y-2">
             {napPatches.slice(0, 2).map((np, idx) => (
@@ -74,12 +84,11 @@ export function TaskScheduleTrack({
                   <div className="flex items-center gap-2 text-[12px] font-semibold text-[#161615] tabular-nums">
                     <span>{formatDayClock(np.start_hour)} · 20 分钟小睡</span>
                     <span className="rounded-sm bg-[#1F7A5C]/10 px-1.5 py-0.5 text-[10px] text-[#1F7A5C]">
-                      2h 后算力 +{np.alertnessGainAfter2h}%
+                      2 小时后精力 +{np.alertnessGainAfter2h}%
                     </span>
                   </div>
                   <p className="mt-0.5 text-[11px] text-[#6E6C66]">
-                    相比 50m 深睡：少受 {np.vs50mInertiaDrop}% 醒后睡眠惰性，今晚少损{' '}
-                    {np.vs50mBedtimePenaltyPct}% 深睡恢复。
+                    相比睡 50 分钟：醒来更不容易发懵，今晚睡眠质量也能少掉 {np.vs50mBedtimePenaltyPct}%。
                   </p>
                 </div>
                 <button
@@ -87,7 +96,7 @@ export function TaskScheduleTrack({
                   onClick={() => onApplyNapPatch(np)}
                   className="shrink-0 rounded-sm border border-[#1F7A5C] bg-[#1F7A5C] px-2.5 py-1 text-[11px] font-medium text-[#FAF9F6] transition hover:opacity-90"
                 >
-                  + 插入 20m 小睡
+                  + 加入 20 分钟小睡
                 </button>
               </div>
             ))}
@@ -104,7 +113,7 @@ export function TaskScheduleTrack({
               className="inline-flex items-center gap-1.5 rounded-sm border border-[#1F7A5C]/40 bg-[#FAF9F6] px-2 py-1 text-[11px] text-[#1F7A5C] tabular-nums"
             >
               <span>
-                小睡 {formatDayClock(n.start_hour)} ({n.duration_min}m)
+                小睡 {formatDayClock(n.start_hour)} ({n.duration_min} 分钟)
               </span>
               <button
                 type="button"
@@ -119,16 +128,16 @@ export function TaskScheduleTrack({
         </div>
       )}
 
-      {/* 任务轨道头与一键重排 */}
+      {/* 任务时间轴与一键重排 */}
       <div className="rounded-sm border border-[#DFDDD4] bg-[#FAF9F6] p-3">
         <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <span className="mono-tag">SCHEDULE TRACK</span>
+            <span className="text-[10.5px] font-semibold text-[#6E6C66]">日程时间轴</span>
             <h3 className="text-[13px] font-semibold text-[#161615]">
-              锁定日程与弹性待办轨道
+              固定日程与可调待办
               {mismatchCount > 0 && (
                 <span className="ml-2 rounded-sm bg-[#FF4D00]/10 px-1.5 py-0.5 text-[10.5px] font-semibold text-[#FF4D00]">
-                  {mismatchCount} 项脑力错配
+                  {mismatchCount} 项时段太累
                 </span>
               )}
             </h3>
@@ -139,7 +148,7 @@ export function TaskScheduleTrack({
             className="inline-flex items-center gap-1.5 rounded-sm border border-[#254EDB] bg-[#254EDB] px-2.5 py-1 text-[11px] font-medium text-[#FAF9F6] transition hover:opacity-90"
           >
             <Sparkles className="h-3.5 w-3.5" />
-            绕开锁锚点重排弹性待办
+            自动避开固定日程重排
           </button>
         </div>
 
@@ -160,7 +169,7 @@ export function TaskScheduleTrack({
                   <button
                     type="button"
                     onClick={() => onToggleFixed(p.taskId)}
-                    title={p.is_fixed ? '已锁定 (点击转为弹性)' : '弹性待办 (点击锁定)'}
+                    title={p.is_fixed ? '固定日程 (点击转为可调)' : '可调待办 (点击转为固定)'}
                     className={`rounded-sm border p-1 transition ${
                       p.is_fixed
                         ? 'border-[#161615] bg-[#161615] text-[#FAF9F6]'
@@ -185,12 +194,10 @@ export function TaskScheduleTrack({
                       </span>
                     </div>
                     <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-[#6E6C66] tabular-nums">
-                      <span>
-                        {formatDayClock(p.start_hour)} – {formatClock(p.end_hour)}
-                      </span>
-                      <span>· 均值算力 {p.avgAlertness}%</span>
+                      <span>{formatTimeSpan(p.start_hour, p.end_hour)}</span>
+                      <span>· 预计精力 {p.avgAlertness}%</span>
                       <span className={isRisk ? 'font-medium text-[#FF4D00]' : 'text-[#8C8980]'}>
-                        {p.reason}
+                        {sanitizeUiText(p.reason)}
                       </span>
                     </div>
                   </div>
@@ -215,7 +222,7 @@ export function TaskScheduleTrack({
             type="text"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="添加日程或待办（如：算法推导 / 组会）"
+            placeholder="添加日程或待办（如：算法练习 / 组会）"
             className="min-w-[160px] flex-1 rounded-sm border border-[#D6D3C9] bg-[#FAF9F6] px-2.5 py-1.5 text-[12px] text-[#161615] placeholder:text-[#8C8980] focus:border-[#254EDB] focus:outline-none"
           />
           <select
@@ -223,21 +230,34 @@ export function TaskScheduleTrack({
             onChange={(e) => setLoad(Number(e.target.value) as CognitiveLoadLevel)}
             className="rounded-sm border border-[#D6D3C9] bg-[#FAF9F6] px-2 py-1.5 text-[11px] text-[#161615]"
           >
-            <option value={3}>L3 高脑力攻坚</option>
-            <option value={2}>L2 常规输出</option>
-            <option value={1}>L1 事务整理</option>
+            <option value={3}>费脑任务</option>
+            <option value={2}>日常事务</option>
+            <option value={1}>轻松杂事</option>
+          </select>
+          <select
+            value={selectedDayIdx}
+            onChange={(e) => {
+              const d = Number(e.target.value);
+              const localH = ((startHour % 24) + 24) % 24;
+              setStartHour(Number((d * 24 + localH).toFixed(2)));
+            }}
+            className="rounded-sm border border-[#D6D3C9] bg-[#FAF9F6] px-2 py-1.5 text-[11px] text-[#161615]"
+          >
+            <option value={0}>今天</option>
+            <option value={1}>明天</option>
+            <option value={2}>后天</option>
           </select>
           <input
-            type="number"
-            min={0}
-            max={71}
-            step={0.5}
-            value={startHour}
-            onChange={(e) => setStartHour(Number(e.target.value))}
-            title="相对 D1 00:00 小时"
-            className="w-16 rounded-sm border border-[#D6D3C9] bg-[#FAF9F6] px-2 py-1.5 text-[11px] tabular-nums"
+            type="time"
+            value={selectedClockStr}
+            onChange={(e) => {
+              const parts = e.target.value.split(':').map(Number);
+              if (parts.length === 2 && !parts.some(Number.isNaN)) {
+                setStartHour(Number((selectedDayIdx * 24 + parts[0] + parts[1] / 60).toFixed(2)));
+              }
+            }}
+            className="rounded-sm border border-[#D6D3C9] bg-[#FAF9F6] px-2 py-1.5 text-[11px] tabular-nums"
           />
-          <span className="text-[11px] text-[#8C8980]">h ·</span>
           <input
             type="number"
             min={15}
@@ -247,7 +267,7 @@ export function TaskScheduleTrack({
             onChange={(e) => setDurationMin(Number(e.target.value))}
             className="w-16 rounded-sm border border-[#D6D3C9] bg-[#FAF9F6] px-2 py-1.5 text-[11px] tabular-nums"
           />
-          <span className="text-[11px] text-[#8C8980]">m</span>
+          <span className="text-[11px] text-[#8C8980]">分钟</span>
           <button
             type="button"
             onClick={() => setIsFixed((v) => !v)}
@@ -257,7 +277,7 @@ export function TaskScheduleTrack({
                 : 'border-[#D6D3C9] bg-[#FAF9F6] text-[#6E6C66]'
             }`}
           >
-            {isFixed ? '锁定' : '弹性'}
+            {isFixed ? '固定' : '可调'}
           </button>
           <button
             type="submit"

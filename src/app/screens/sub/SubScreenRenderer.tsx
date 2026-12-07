@@ -49,7 +49,13 @@ export function SubScreenRenderer({
       <SubScreenHeader title={title} parentLabel={parentLabel} onBack={router.pop} />
 
       <div className="flex-1 overflow-y-auto">
-        <div className={variant === 'desktop' ? 'mx-auto max-w-[920px] py-2' : 'pb-6'}>
+        <div
+          className={
+            variant === 'desktop'
+              ? 'mx-auto max-w-[920px] py-2'
+              : 'pb-[calc(1.5rem+var(--np-safe-bottom,env(safe-area-inset-bottom,0px)))]'
+          }
+        >
           {route.kind === 'oscilloscope' && <OscilloscopeScreen store={store} router={router} />}
           {route.kind === 'task-detail' && (
             <TaskDetailScreen taskId={route.taskId} store={store} router={router} />

@@ -1,4 +1,3 @@
-@import "katex/dist/katex.min.css";
 @tailwind base;
 
 /* Explicit button reset without :where() for Android <12 (Chromium <88) WebViews */
@@ -182,6 +181,9 @@ input[type="submit"] {
 
 /* Apple iOS-style floating Liquid Glass Dock: high blur + low opacity so scrolling content refracts visibly */
 .np-apple-dock {
+  box-sizing: border-box;
+  isolation: isolate;
+  -webkit-mask-image: -webkit-radial-gradient(white, black);
   background: linear-gradient(
     180deg,
     rgba(255, 255, 255, 0.28) 0%,
@@ -198,6 +200,7 @@ input[type="submit"] {
 }
 
 .np-apple-dock-pill {
+  box-sizing: border-box;
   background: rgba(255, 255, 255, 0.68);
   border: 1px solid rgba(22, 22, 21, 0.08);
   box-shadow:

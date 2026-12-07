@@ -85,6 +85,16 @@ describe('Local High-Fidelity Schedule NLU (Zero-LLM)', () => {
     expect(res.tasks[0].missingSlots).toContain('duration');
     expect(res.needsClarification).toBe(true);
   });
+
+  it('automatically rolls implicit morning schedules mentioned in the evening to tomorrow', () => {
+    const morningRes = parseLocalScheduleUtterance('早八高数课', '2026-12-07', 20.0, []);
+    expect(morningRes.tasks).toHaveLength(1);
+    expect(morningRes.tasks[0].task.start_time).toBeCloseTo(32.0, 2);
+
+    const meetingRes = parseLocalScheduleUtterance('上午9点开会', '2026-12-07', 19.0, []);
+    expect(meetingRes.tasks).toHaveLength(1);
+    expect(meetingRes.tasks[0].task.start_time).toBeCloseTo(33.0, 2);
+  });
 });
 
 describe('Local Context-Aware Feeling Dialogue Engine (Zero-LLM)', () => {

@@ -6,6 +6,7 @@ import type {
   StimulantPluginConfig,
 } from '../../../core';
 import { formatClock, formatDayClock, getLocalHourDecimal } from '../../utils/timeFormat';
+import { TimePickerControl } from './TimePickerControl';
 
 interface StimulantPluginDrawerProps {
   plugin: StimulantPluginConfig;
@@ -74,61 +75,62 @@ export function StimulantPluginDrawer({
         </button>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <select
-          value={kind}
-          onChange={(e) => setKind(e.target.value as StimulantDrinkKind)}
-          className="rounded-xl border border-black/[0.08] bg-white/85 px-2.5 py-1.5 text-[12px] text-[#161615]"
-        >
-          {DRINK_PRESETS.map((p) => (
-            <option key={p.kind} value={p.kind}>
-              {p.label} (约 {p.mg}mg)
-            </option>
-          ))}
-        </select>
-        <div className="flex items-center gap-1 rounded-xl border border-black/[0.08] bg-white/85 px-2.5 py-1.5 text-[12px]">
-          <span className="text-[#6E6C66]">喝的时间</span>
-          <input
-            type="number"
-            min={0}
-            max={71}
-            step={0.5}
-            value={timeHour}
-            onChange={(e) => setTimeHour(Number(e.target.value))}
-            className="w-12 bg-transparent text-center font-semibold text-[#161615] focus:outline-none tabular-nums"
-          />
-          <span className="text-[#8C8980]">点</span>
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={kind}
+            onChange={(e) => setKind(e.target.value as StimulantDrinkKind)}
+            className="flex-1 rounded-xl border border-black/[0.08] bg-white/85 px-2.5 py-2 text-[12px] text-[#161615]"
+          >
+            {DRINK_PRESETS.map((p) => (
+              <option key={p.kind} value={p.kind}>
+                {p.label} (约 {p.mg}mg)
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() =>
+              onAddDrink({
+                kind: preset.kind,
+                label: preset.label,
+                mg: preset.mg,
+                time_hour: timeHour,
+              })
+            }
+            className="np-press inline-flex items-center gap-1 rounded-xl bg-[#161615] px-3 py-2 text-[12px] font-semibold text-[#FAF9F6]"
+          >
+            <Plus className="h-3.5 w-3.5" /> 记一杯
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const liveNow = getLocalHourDecimal();
+              setTimeHour(liveNow);
+              onAddDrink({
+                kind: preset.kind,
+                label: preset.label,
+                mg: preset.mg,
+                time_hour: liveNow,
+              });
+            }}
+            className="np-press inline-flex items-center gap-1 rounded-xl bg-[#B45309]/12 px-3 py-2 text-[12px] font-semibold text-[#B45309]"
+          >
+            刚喝（现在）
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() =>
-            onAddDrink({
-              kind: preset.kind,
-              label: preset.label,
-              mg: preset.mg,
-              time_hour: timeHour,
-            })
-          }
-          className="np-press inline-flex items-center gap-1 rounded-xl bg-[#161615] px-3 py-1.5 text-[12px] font-semibold text-[#FAF9F6]"
-        >
-          <Plus className="h-3.5 w-3.5" /> 记一杯
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            const liveNow = getLocalHourDecimal();
-            setTimeHour(liveNow);
-            onAddDrink({
-              kind: preset.kind,
-              label: preset.label,
-              mg: preset.mg,
-              time_hour: liveNow,
-            });
-          }}
-          className="np-press inline-flex items-center gap-1 rounded-xl bg-[#B45309]/12 px-3 py-1.5 text-[12px] font-semibold text-[#B45309]"
-        >
-          刚喝（现在）
-        </button>
+
+        <TimePickerControl
+          label="喝的时间"
+          value={timeHour}
+          min={0}
+          max={71.5}
+          stepMin={15}
+          showDaySelector={true}
+          activeColor="#B45309"
+          helperText={formatDayClock(timeHour)}
+          onChange={setTimeHour}
+        />
       </div>
 
       {plugin.drinks.length > 0 && (

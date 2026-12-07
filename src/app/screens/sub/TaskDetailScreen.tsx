@@ -5,7 +5,7 @@ import { TimePickerControl } from '../../components/shared/TimePickerControl';
 import type { AppRouter } from '../../navigation/useAppRouter';
 import type { NeuroPaceStore } from '../../state/useNeuroPaceStore';
 import { sanitizeUiText } from '../../utils/plainCopy';
-import { formatClock, formatDayClock } from '../../utils/timeFormat';
+import { formatDayClock, formatTimeSpan } from '../../utils/timeFormat';
 
 interface TaskDetailScreenProps {
   taskId: string;
@@ -178,9 +178,7 @@ export function TaskDetailScreen({ taskId, store, router }: TaskDetailScreenProp
           showDaySelector={true}
           anchorDateIso={input.anchorDateIso}
           activeColor={isRisk ? '#FF4D00' : '#254EDB'}
-          helperText={`${formatDayClock(startVal)} – ${formatClock(
-            startVal + task.duration_min / 60
-          )}`}
+          helperText={formatTimeSpan(startVal, startVal + task.duration_min / 60)}
           quickPresets={[
             { label: '09:00', hour24: 9 },
             { label: '13:30', hour24: 13.5 },

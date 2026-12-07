@@ -4,6 +4,7 @@ import {
   HUST_DEMO_TEAM,
   HUST_SAMPLE_ICS,
   assessDrinkSleepRisk,
+  buildSampleCampusIcs,
   computeAllNighterRescueProtocol,
   computeTeamResonance,
   createUniversalDefaultParams,
@@ -12,11 +13,13 @@ import {
   encodeResonanceCode,
   evaluateSandbox,
   exportPlacementsToIcs,
+  fallbackParseChineseSchedule,
   getCampusDrinkBrands,
   parseIcsToLockedTasks,
   searchCampusDrinks,
   type TeamMemberProfile,
 } from './index';
+import { formatClock, formatDayClock, formatTimeSpan } from '../app/utils/timeFormat';
 
 describe('NeuroPace Gold-Medal Core Modules', () => {
   it('provides 25+ campus drinks, filters by brand/keyword, and catches late Chagee hidden caffeine risk', () => {
@@ -108,5 +111,30 @@ describe('NeuroPace Gold-Medal Core Modules', () => {
     expect(ics).toContain('ACTION:DISPLAY');
     expect(ics).toContain('🛑 今日个人咖啡因截断红线');
     expect(ics).toContain('🌙 保明日关键任务最晚入睡红线');
+  });
+
+  it('parses Chinese numerals, inherits day offsets, rolls past times, and builds upcoming sample ICS', () => {
+    const parsed = fallbackParseChineseSchedule(
+      '明早八点微积分小测，下午两点大物实验',
+      20.0
+    );
+    expect(parsed.length).toBe(2);
+    expect(parsed[0].start_time).toBe(32.0);
+    expect(parsed[0].is_fixed).toBe(true);
+    expect(parsed[1].start_time).toBe(38.0);
+    expect(parsed[1].is_fixed).toBe(true);
+
+    const earlyRoll = fallbackParseChineseSchedule('早八高数课', 20.0);
+    expect(earlyRoll[0].start_time).toBe(32.0);
+
+    expect(formatClock(19.995)).toBe('20:00');
+    expect(formatDayClock(23.995)).toBe('明天 00:00');
+    expect(formatTimeSpan(23.0, 24.5)).toBe('今天 23:00–明天 00:30');
+
+    const dynamicIcs = buildSampleCampusIcs('2026-12-07', 20.0);
+    const dynamicTasks = parseIcsToLockedTasks(dynamicIcs, '2026-12-07', { horizonDays: 3 });
+    expect(dynamicTasks.length).toBeGreaterThanOrEqual(4);
+    expect(dynamicTasks.every((t) => (t.start_time ?? 0) > 20.0)).toBe(true);
+    expect(dynamicTasks.some((t) => t.start_time === 32.0)).toBe(true);
   });
 });

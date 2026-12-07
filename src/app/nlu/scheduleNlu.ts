@@ -431,6 +431,21 @@ function detectDrinkInSegment(seg: string): {
   return null;
 }
 
+function resolveEffectiveDayOffset(
+  dayOffset: number,
+  explicitDay: boolean,
+  candidateHour24: number | undefined,
+  nowHour: number
+): number {
+  if (!explicitDay && dayOffset === 0 && candidateHour24 !== undefined) {
+    const nowClock = ((nowHour % 24) + 24) % 24;
+    if (candidateHour24 < nowClock - 0.25) {
+      return 24;
+    }
+  }
+  return dayOffset;
+}
+
 /**
  * 纯本地高拟真中文日程意图解析器（0 API 密钥、0 侧载模型、离线毫秒级响应）
  */
@@ -598,18 +613,37 @@ export function parseLocalScheduleUtterance(
 
     let startHour: number | undefined;
     const missingSlots: Array<'time' | 'duration'> = [];
+    const candidateClock = range
+      ? range.start24
+      : clock
+        ? clock.hour24
+        : fuzzy
+          ? fuzzy.hour24
+          : /早八/.test(seg)
+            ? 8.0
+            : /早九/.test(seg)
+              ? 9.0
+              : /早十/.test(seg)
+                ? 10.0
+                : undefined;
+    const effectiveDayOffset = resolveEffectiveDayOffset(
+      dayInfo.dayOffset,
+      dayInfo.explicitDay,
+      relStartHour !== null ? undefined : candidateClock,
+      nowHour
+    );
 
     if (range) {
-      startHour = Number(clamp(dayInfo.dayOffset + range.start24, 0, 71.5).toFixed(2));
+      startHour = Number(clamp(effectiveDayOffset + range.start24, 0, 71.5).toFixed(2));
     } else if (relStartHour !== null) {
       startHour = relStartHour;
     } else if (clock) {
-      startHour = Number(clamp(dayInfo.dayOffset + clock.hour24, 0, 71.5).toFixed(2));
+      startHour = Number(clamp(effectiveDayOffset + clock.hour24, 0, 71.5).toFixed(2));
     } else if (fuzzy) {
-      startHour = Number(clamp(dayInfo.dayOffset + fuzzy.hour24, 0, 71.5).toFixed(2));
+      startHour = Number(clamp(effectiveDayOffset + fuzzy.hour24, 0, 71.5).toFixed(2));
       missingSlots.push('time');
     } else if (dayInfo.explicitDay) {
-      startHour = Number(clamp(dayInfo.dayOffset + 9.5, 0, 71.5).toFixed(2));
+      startHour = Number(clamp(effectiveDayOffset + 9.5, 0, 71.5).toFixed(2));
       missingSlots.push('time');
     } else {
       startHour = Number(clamp(Math.round((nowHour + 1) * 2) / 2, 0, 71.5).toFixed(2));
@@ -623,7 +657,7 @@ export function parseLocalScheduleUtterance(
     // 检测截止时间："xx点前 / xx点截止"
     let deadlineHour: number | undefined;
     if (/前(?:交|完成|做好|搞定)|截止|deadline/i.test(seg) && clock) {
-      deadlineHour = Number(clamp(dayInfo.dayOffset + clock.hour24, 1, 72).toFixed(2));
+      deadlineHour = Number(clamp(effectiveDayOffset + clock.hour24, 1, 72).toFixed(2));
     }
 
     const isFixed = detectFixedFlag(seg, title);

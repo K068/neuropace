@@ -293,10 +293,69 @@ function buildValarmLines(leadMinutes: number, description: string): string[] {
 }
 
 function formatClockOnly(hour: number): string {
-  const norm = ((hour % 24) + 24) % 24;
-  const hh = Math.floor(norm);
-  const mm = Math.round((norm - hh) * 60) % 60;
+  const totalMin = Math.round(hour * 60);
+  const normMin = ((totalMin % 1440) + 1440) % 1440;
+  const hh = Math.floor(normMin / 60);
+  const mm = normMin % 60;
   return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
+function formatIcsDateCompact(anchorDateIso: string, addDays: number): string {
+  const parts = anchorDateIso.split('-').map(Number);
+  const base =
+    parts.length === 3 && !parts.some(Number.isNaN)
+      ? new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + addDays))
+      : new Date();
+  const y = base.getUTCFullYear();
+  const m = String(base.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(base.getUTCDate()).padStart(2, '0');
+  return `${y}${m}${d}`;
+}
+
+/**
+ * 动态生成从当前时刻出发的校园示例课表（确保所有示例课程都在未来窗口内，不出现过期日程）
+ */
+export function buildSampleCampusIcs(anchorDateIso: string, nowHour = 9): string {
+  const morningOffset = nowHour >= 8 ? 1 : 0;
+  const afternoonOffset = nowHour >= 14 ? 1 : 0;
+  const eveningOffset = nowHour >= 19 ? 1 : 0;
+
+  const dCalc = formatIcsDateCompact(anchorDateIso, morningOffset);
+  const dPhys = formatIcsDateCompact(anchorDateIso, afternoonOffset);
+  const dCad = formatIcsDateCompact(anchorDateIso, eveningOffset);
+  const dLab = formatIcsDateCompact(anchorDateIso, Math.min(2, morningOffset + 1));
+
+  return [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//HUST//Academic Timetable//CN',
+    'BEGIN:VEVENT',
+    'UID:hust-calc-0800@hust.edu.cn',
+    `DTSTART:${dCalc}T080000`,
+    `DTEND:${dCalc}T094000`,
+    'SUMMARY:早八高等数学 (东九楼 A302)',
+    'END:VEVENT',
+    'BEGIN:VEVENT',
+    'UID:hust-physics-lab@hust.edu.cn',
+    `DTSTART:${dPhys}T140000`,
+    `DTEND:${dPhys}T163000`,
+    'SUMMARY:大学物理实验 (物理实验中心)',
+    'END:VEVENT',
+    'BEGIN:VEVENT',
+    'UID:hust-cad@hust.edu.cn',
+    `DTSTART:${dCad}T190000`,
+    `DTEND:${dCad}T204000`,
+    'SUMMARY:工程制图与CAD设计',
+    'END:VEVENT',
+    'BEGIN:VEVENT',
+    'UID:hust-c-prog@hust.edu.cn',
+    `DTSTART:${dLab}T080000`,
+    `DTEND:${dLab}T094000`,
+    'SUMMARY:C语言程序设计上机测验',
+    'END:VEVENT',
+    'END:VCALENDAR',
+    '',
+  ].join('\r\n');
 }
 
 /**

@@ -883,7 +883,7 @@ export function Oscilloscope72h({
               精力 {hoverPoint.alertness.toFixed(0)}%
               <tspan fill="#8C8980" fontSize={9.5} fontWeight={500}>
                 {' '}
-                (约 ±{tooltipData.halfBand.toFixed(0)}%)
+                (上下浮动约 {tooltipData.halfBand.toFixed(0)}%)
               </tspan>
             </text>
             {activeTaskAtHover && (

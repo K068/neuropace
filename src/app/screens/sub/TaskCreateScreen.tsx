@@ -5,7 +5,7 @@ import { GlassSlider } from '../../components/shared/GlassSlider';
 import { TimePickerControl } from '../../components/shared/TimePickerControl';
 import type { AppRouter } from '../../navigation/useAppRouter';
 import type { NeuroPaceStore } from '../../state/useNeuroPaceStore';
-import { formatClock, formatDayClock } from '../../utils/timeFormat';
+import { formatTimeSpan } from '../../utils/timeFormat';
 
 interface TaskCreateScreenProps {
   store: NeuroPaceStore;
@@ -129,9 +129,7 @@ export function TaskCreateScreen({ store, router }: TaskCreateScreenProps) {
           showDaySelector={true}
           anchorDateIso={input.anchorDateIso}
           activeColor="#254EDB"
-          helperText={`${formatDayClock(startHour)} – ${formatClock(
-            startHour + durationMin / 60
-          )}`}
+          helperText={formatTimeSpan(startHour, startHour + durationMin / 60)}
           quickPresets={[
             { label: '09:00', hour24: 9 },
             { label: '13:30', hour24: 13.5 },

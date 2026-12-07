@@ -7,11 +7,11 @@ import {
   getCampusDrinkBrands,
   searchCampusDrinks,
 } from '../../../core';
-import { ScienceBadge } from '../../components/shared/ScienceBadge';
 import { StimulantPluginDrawer } from '../../components/shared/StimulantPluginDrawer';
+import { TimePickerControl } from '../../components/shared/TimePickerControl';
 import type { AppRouter } from '../../navigation/useAppRouter';
 import type { NeuroPaceStore } from '../../state/useNeuroPaceStore';
-import { formatClock } from '../../utils/timeFormat';
+import { formatClock, formatDayClock } from '../../utils/timeFormat';
 
 interface StimulantPluginScreenProps {
   store: NeuroPaceStore;
@@ -48,10 +48,9 @@ export function StimulantPluginScreen({ store, router }: StimulantPluginScreenPr
               提神饮品计算（咖啡 / 浓茶 / 奶茶）
             </h3>
           </div>
-          <ScienceBadge refKey="cyp1a2" compact />
         </div>
         <p className="text-[12px] leading-relaxed text-[#6E6C66]">
-          默认关闭；开启后将按你的 CYP1A2 半衰期与体重，定量计算“最晚几点喝才不会侵蚀今晚深睡”。
+          默认关闭；开启后会结合你的作息习惯，算出今天最晚几点喝才不影响晚上入睡。
         </p>
       </div>
 
@@ -85,41 +84,40 @@ export function StimulantPluginScreen({ store, router }: StimulantPluginScreenPr
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[160px] flex-1">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[#8C8980]" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜 伯牙绝弦 / 生椰拿铁 / 东鹏 / 柠檬水..."
-              className="w-full rounded-xl border border-black/[0.08] bg-white/85 py-1.5 pr-3 pl-8 text-[11.5px] focus:border-[#254EDB] focus:outline-none"
-            />
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[160px] flex-1">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[#8C8980]" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="搜 伯牙绝弦 / 生椰拿铁 / 东鹏 / 柠檬水..."
+                className="w-full rounded-xl border border-black/[0.08] bg-white/85 py-1.5 pr-3 pl-8 text-[11.5px] focus:border-[#254EDB] focus:outline-none"
+              />
+            </div>
+            <select
+              value={brand}
+              onChange={(e) => setBrand(e.target.value)}
+              className="rounded-xl border border-black/[0.08] bg-white/85 px-2.5 py-1.5 text-[11.5px]"
+            >
+              {brands.map((b) => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
+            </select>
           </div>
-          <select
-            value={brand}
-            onChange={(e) => setBrand(e.target.value)}
-            className="rounded-xl border border-black/[0.08] bg-white/85 px-2.5 py-1.5 text-[11.5px]"
-          >
-            {brands.map((b) => (
-              <option key={b} value={b}>
-                {b}
-              </option>
-            ))}
-          </select>
-          <div className="flex items-center gap-1 rounded-xl border border-black/[0.08] bg-white/85 px-2.5 py-1 text-[11.5px]">
-            <span className="text-[#6E6C66]">饮用</span>
-            <input
-              type="number"
-              min={6}
-              max={23.5}
-              step={0.5}
-              value={drinkHour}
-              onChange={(e) => setDrinkHour(Number(e.target.value))}
-              className="w-11 bg-transparent text-center font-bold tabular-nums focus:outline-none"
-            />
-            <span className="text-[#8C8980]">点</span>
-          </div>
+          <TimePickerControl
+            label="计划饮用时间"
+            value={drinkHour}
+            min={6}
+            max={23.75}
+            stepMin={15}
+            activeColor="#B45309"
+            helperText={formatDayClock(drinkHour)}
+            onChange={setDrinkHour}
+          />
         </div>
 
         <div className="flex flex-wrap gap-1.5">

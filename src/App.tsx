@@ -122,7 +122,7 @@ export function App() {
         desktopScreen
       )}
 
-      {runtime === 'web' && (
+      {runtime === 'web' && device === 'desktop' && (
         <PreviewDeviceSwitcher
           mode={previewMode}
           resolvedDevice={resolvedDevice}

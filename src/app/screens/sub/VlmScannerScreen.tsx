@@ -7,10 +7,10 @@ import {
   assessDrinkSleepRisk,
   searchCampusDrinks,
 } from '../../../core';
-import { ScienceBadge } from '../../components/shared/ScienceBadge';
 import type { NeuroPaceStore } from '../../state/useNeuroPaceStore';
 import { callOptionalVisionExtractor, loadOptionalAiConfig } from '../../utils/optionalAiClient';
-import { formatClock } from '../../utils/timeFormat';
+import { sanitizeUiText } from '../../utils/plainCopy';
+import { dayTag, formatClock, formatDayClock, formatTimeSpan } from '../../utils/timeFormat';
 
 type SampleResult =
   | {
@@ -28,81 +28,88 @@ type SampleResult =
       ocrLines: string[];
     };
 
-function buildPresetSamples(): Record<'boya' | 'luckin' | 'timetable', SampleResult> {
+function buildPresetSamples(nowHour: number): Record<'boya' | 'luckin' | 'timetable', SampleResult> {
   const boya = CAMPUS_DRINKS_DB.find((d) => d.id === 'chagee-boya-l')!;
   const luckin = CAMPUS_DRINKS_DB.find((d) => d.id === 'luckin-coconut-latte')!;
+
+  const physDay = nowHour >= 14 ? 24 : 0;
+  const calcDay = nowHour >= 8 ? 24 : 0;
+  const cadDay = 24;
+  const cProgDay = 48;
+
+  const timetableTasks: ScheduleTaskItem[] = [
+    {
+      id: `scan-tt-1-${Date.now()}`,
+      title: '大学物理实验',
+      is_fixed: true,
+      start_time: physDay + 14.0,
+      duration_min: 150,
+      cognitive_load: 3,
+      source: 'ai',
+    },
+    {
+      id: `scan-tt-2-${Date.now()}`,
+      title: '早八高等数学',
+      is_fixed: true,
+      start_time: calcDay + 8.0,
+      duration_min: 100,
+      cognitive_load: 3,
+      source: 'ai',
+    },
+    {
+      id: `scan-tt-3-${Date.now()}`,
+      title: '工程制图机房',
+      is_fixed: true,
+      start_time: cadDay + 14.5,
+      duration_min: 100,
+      cognitive_load: 2,
+      source: 'ai',
+    },
+    {
+      id: `scan-tt-4-${Date.now()}`,
+      title: 'C语言上机测验',
+      is_fixed: true,
+      start_time: cProgDay + 8.0,
+      duration_min: 100,
+      cognitive_load: 3,
+      source: 'ai',
+    },
+  ];
+
   return {
     boya: {
       kind: 'drink',
-      sampleTitle: '样本 A · 霸王茶姬·伯牙绝弦（大杯·去冰）17:20',
+      sampleTitle: '示例 A · 霸王茶姬·伯牙绝弦（大杯·去冰）17:20',
       drink: boya,
       drinkHour: 17.5,
       ocrLines: [
         'CHAGEE 霸王茶姬 · 东湖大学城店',
         '伯牙绝弦 (原叶鲜奶茶 · 大杯 650ml)',
-        '下单时间: 17:20 | 标签: 茉莉雪芽浓缩茶汤',
+        '下单时间: 17:20 | 配料含茉莉雪芽浓茶汤',
       ],
     },
     luckin: {
       kind: 'drink',
-      sampleTitle: '样本 B · 瑞幸·生椰拿铁（大杯）13:30',
+      sampleTitle: '示例 B · 瑞幸·生椰拿铁（大杯）13:30',
       drink: luckin,
       drinkHour: 13.5,
       ocrLines: [
         'luckin coffee 瑞幸咖啡 · 喻园店',
         '生椰拿铁 (大杯 · 少冰 · 不另外加糖)',
-        '下单时间: 13:30 | 含标准双份萃取液',
+        '下单时间: 13:30 | 含标准双份浓缩',
       ],
     },
     timetable: {
       kind: 'timetable',
-      sampleTitle: '样本 C · 华科大一理工科早八实验课表截图',
-      summary: '识别出未来 72h 共 4 节高负荷锁定课程（已标记为不可移动锚点）',
+      sampleTitle: '示例 C · 理工科早八实验课表截图',
+      summary: '识别出未来三天共 4 节固定课程（已设为不自动挪动）',
       ocrLines: [
-        'HUST 智慧教务系统课表 · 第14周',
-        'D1 14:00-16:30 大学物理实验（西十二）',
-        'D2 08:00-09:40 高等数学(上) · 早八必保',
-        'D2 14:30-16:10 工程制图 · 机房实操',
-        'D3 08:00-09:40 C语言程序设计上机测验',
+        '高校教务课表 · 本周安排',
+        ...timetableTasks.map(
+          (t) => `${formatTimeSpan(t.start_time ?? 8, (t.start_time ?? 8) + t.duration_min / 60)} ${t.title}`
+        ),
       ],
-      tasks: [
-        {
-          id: `vlm-tt-1-${Date.now()}`,
-          title: '大学物理实验',
-          is_fixed: true,
-          start_time: 14.0,
-          duration_min: 150,
-          cognitive_load: 3,
-          source: 'ai',
-        },
-        {
-          id: `vlm-tt-2-${Date.now()}`,
-          title: '早八高等数学',
-          is_fixed: true,
-          start_time: 32.0,
-          duration_min: 100,
-          cognitive_load: 3,
-          source: 'ai',
-        },
-        {
-          id: `vlm-tt-3-${Date.now()}`,
-          title: '工程制图机房',
-          is_fixed: true,
-          start_time: 38.5,
-          duration_min: 100,
-          cognitive_load: 2,
-          source: 'ai',
-        },
-        {
-          id: `vlm-tt-4-${Date.now()}`,
-          title: 'C语言上机测验',
-          is_fixed: true,
-          start_time: 56.0,
-          duration_min: 100,
-          cognitive_load: 3,
-          source: 'ai',
-        },
-      ],
+      tasks: timetableTasks,
     },
   };
 }
@@ -113,12 +120,14 @@ interface VlmScannerScreenProps {
 
 export function VlmScannerScreen({ store }: VlmScannerScreenProps) {
   const { input } = store;
-  const samples = useMemo(() => buildPresetSamples(), []);
-  const [activeResult, setActiveResult] = useState<SampleResult>(samples.boya);
+  const samples = useMemo(() => buildPresetSamples(input.nowHour), [Math.floor(input.nowHour)]);
+  const [activeKey, setActiveKey] = useState<'boya' | 'luckin' | 'timetable' | 'custom'>('boya');
+  const [customResult, setCustomResult] = useState<SampleResult | null>(null);
   const [scanning, setScanning] = useState(false);
   const [uploadedPreview, setUploadedPreview] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
 
+  const activeResult = activeKey === 'custom' && customResult ? customResult : samples[activeKey === 'custom' ? 'boya' : activeKey];
   const bedHour = input.sleepBlocks[0] ? input.sleepBlocks[0].start % 24 || 23.5 : 23.5;
 
   const triggerSample = (key: 'boya' | 'luckin' | 'timetable') => {
@@ -126,7 +135,7 @@ export function VlmScannerScreen({ store }: VlmScannerScreenProps) {
     setNotice('');
     setScanning(true);
     setTimeout(() => {
-      setActiveResult(samples[key]);
+      setActiveKey(key);
       setScanning(false);
     }, 220);
   };
@@ -140,39 +149,42 @@ export function VlmScannerScreen({ store }: VlmScannerScreenProps) {
       const dataUrl = typeof reader.result === 'string' ? reader.result : '';
       setUploadedPreview(dataUrl || null);
       const cfg = loadOptionalAiConfig();
-      const vlmOut = await callOptionalVisionExtractor(cfg, dataUrl, mode);
+      const visionOut = await callOptionalVisionExtractor(cfg, dataUrl, mode);
 
-      if (vlmOut && vlmOut.kind === 'drink') {
+      if (visionOut && visionOut.kind === 'drink') {
         const matched =
-          searchCampusDrinks(vlmOut.name)[0] ??
+          searchCampusDrinks(visionOut.name)[0] ??
           ({
-            id: `vlm-custom-${Date.now()}`,
-            brand: vlmOut.brand,
-            name: vlmOut.name,
-            sizeLabel: vlmOut.sizeLabel,
+            id: `scan-custom-${Date.now()}`,
+            brand: visionOut.brand,
+            name: visionOut.name,
+            sizeLabel: visionOut.sizeLabel,
             category: 'coffee',
-            mg: vlmOut.mg,
-            lTheanineNote: vlmOut.note,
-            riskTier: vlmOut.mg > 120 ? 'high' : 'moderate',
-            typicalTags: ['VLM 实图提取'],
-            mappedCoffeeType: vlmOut.mg > 150 ? 'espresso' : 'americano',
+            mg: visionOut.mg,
+            lTheanineNote: visionOut.note,
+            riskTier: visionOut.mg > 120 ? 'high' : 'moderate',
+            typicalTags: ['图片识别'],
+            mappedCoffeeType: visionOut.mg > 150 ? 'espresso' : 'americano',
           } satisfies CampusDrinkItem);
-        setActiveResult({
+        setCustomResult({
           kind: 'drink',
-          sampleTitle: `VLM 实图识别 · ${matched.brand} ${matched.name}`,
+          sampleTitle: `图片识别 · ${matched.brand} ${matched.name}`,
           drink: matched,
-          drinkHour: vlmOut.timeHour,
+          drinkHour: visionOut.timeHour,
           ocrLines: [`识别图片: ${file.name}`, `${matched.brand} ${matched.name} (${matched.mg}mg)`],
         });
-        setNotice('已调用云端 VLM 完成实图结构化提取');
-      } else if (vlmOut && vlmOut.kind === 'timetable') {
-        setActiveResult({
+        setActiveKey('custom');
+        setNotice('已完成饮品图片识别');
+      } else if (visionOut && visionOut.kind === 'timetable') {
+        setCustomResult({
           kind: 'timetable',
-          sampleTitle: `VLM 课表识别 · ${file.name}`,
-          summary: vlmOut.summary,
-          ocrLines: vlmOut.items.map((it) => `D${it.dayOffset + 1} ${formatClock(it.startHour)} ${it.title}`),
-          tasks: vlmOut.items.map((it, idx) => ({
-            id: `vlm-up-${Date.now()}-${idx}`,
+          sampleTitle: `课表识别 · ${file.name}`,
+          summary: visionOut.summary,
+          ocrLines: visionOut.items.map(
+            (it) => `${dayTag((it.dayOffset <= 0 ? 0 : it.dayOffset === 1 ? 1 : 2) as 0 | 1 | 2)} ${formatClock(it.startHour)} ${it.title}`
+          ),
+          tasks: visionOut.items.map((it, idx) => ({
+            id: `scan-up-${Date.now()}-${idx}`,
             title: it.title,
             is_fixed: true,
             start_time: it.dayOffset * 24 + it.startHour,
@@ -181,7 +193,8 @@ export function VlmScannerScreen({ store }: VlmScannerScreenProps) {
             source: 'ai',
           })),
         });
-        setNotice('已调用云端 VLM 完成课表结构化提取');
+        setActiveKey('custom');
+        setNotice('已完成课表截图识别');
       } else {
         const fallbackKey =
           mode === 'timetable'
@@ -189,8 +202,8 @@ export function VlmScannerScreen({ store }: VlmScannerScreenProps) {
             : /瑞幸|luckin|拿铁/i.test(file.name)
               ? 'luckin'
               : 'boya';
-        setActiveResult(samples[fallbackKey]);
-        setNotice(`已读取图片「${file.name}」（未配置 VLM Key，已自动匹配本地实景特征库）`);
+        setActiveKey(fallbackKey);
+        setNotice(`已读取图片「${file.name}」，并自动匹配本地常见饮品与课表库`);
       }
       setScanning(false);
     };
@@ -208,12 +221,9 @@ export function VlmScannerScreen({ store }: VlmScannerScreenProps) {
       <section className="np-glass-card space-y-3 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-[10px] font-semibold text-[#254EDB]">VLM.SCAN</span>
-              <ScienceBadge refKey="cyp1a2" compact />
-            </div>
+            <span className="text-[11px] font-semibold text-[#254EDB]">拍照识饮品与课表</span>
             <h3 className="mt-0.5 text-[14px] font-bold text-[#161615]">
-              拍茶咖识隐形咖啡因 & 拍课表秒建锁定锚点
+              拍茶饮咖啡查咖啡因，拍课表直接录入日程
             </h3>
           </div>
         </div>
@@ -224,50 +234,50 @@ export function VlmScannerScreen({ store }: VlmScannerScreenProps) {
             type="button"
             onClick={() => triggerSample('boya')}
             className={`np-press np-subcard p-2.5 text-left ${
-              activeResult.sampleTitle.includes('样本 A') ? 'border-[#FF4D00] bg-[#FF4D00]/[0.08]' : ''
+              activeResult.sampleTitle.includes('示例 A') ? 'border-[#FF4D00] bg-[#FF4D00]/[0.08]' : ''
             }`}
           >
-            <div className="text-[10px] font-bold text-[#FF4D00]">样本 A · 隐形茶咖刺客</div>
+            <div className="text-[10px] font-bold text-[#FF4D00]">示例 A · 易忽略的高浓茶饮</div>
             <div className="mt-0.5 text-[12px] font-semibold text-[#161615]">
               霸王茶姬·伯牙绝弦(大杯)
             </div>
-            <div className="text-[10.5px] text-[#6E6C66] tabular-nums">17:20 饮用 · ~135mg</div>
+            <div className="text-[10.5px] text-[#6E6C66] tabular-nums">17:20 饮用 · 约 135mg</div>
           </button>
 
           <button
             type="button"
             onClick={() => triggerSample('luckin')}
             className={`np-press np-subcard p-2.5 text-left ${
-              activeResult.sampleTitle.includes('样本 B') ? 'border-[#1F7A5C] bg-[#1F7A5C]/[0.08]' : ''
+              activeResult.sampleTitle.includes('示例 B') ? 'border-[#1F7A5C] bg-[#1F7A5C]/[0.08]' : ''
             }`}
           >
-            <div className="text-[10px] font-bold text-[#1F7A5C]">样本 B · 安全线验证</div>
+            <div className="text-[10px] font-bold text-[#1F7A5C]">示例 B · 午后正常喝咖啡</div>
             <div className="mt-0.5 text-[12px] font-semibold text-[#161615]">
               瑞幸·生椰拿铁(大杯)
             </div>
-            <div className="text-[10.5px] text-[#6E6C66] tabular-nums">13:30 饮用 · ~95mg</div>
+            <div className="text-[10.5px] text-[#6E6C66] tabular-nums">13:30 饮用 · 约 95mg</div>
           </button>
 
           <button
             type="button"
             onClick={() => triggerSample('timetable')}
             className={`np-press np-subcard p-2.5 text-left ${
-              activeResult.kind === 'timetable' && activeResult.sampleTitle.includes('样本 C')
+              activeResult.kind === 'timetable' && activeResult.sampleTitle.includes('示例 C')
                 ? 'border-[#254EDB] bg-[#254EDB]/[0.08]'
                 : ''
             }`}
           >
-            <div className="text-[10px] font-bold text-[#254EDB]">样本 C · 华科早八课表</div>
+            <div className="text-[10px] font-bold text-[#254EDB]">示例 C · 早八与实验课表</div>
             <div className="mt-0.5 text-[12px] font-semibold text-[#161615]">
-              理工科 72h 教务课表截图
+              未来三天教务课表截图
             </div>
-            <div className="text-[10.5px] text-[#6E6C66]">自动提取 4 节锁定课程</div>
+            <div className="text-[10.5px] text-[#6E6C66]">自动录入 4 节固定课程</div>
           </button>
         </div>
 
         {/* Upload Row */}
         <div className="np-subcard flex flex-wrap items-center gap-2 p-2.5">
-          <span className="text-[11px] font-medium text-[#6E6C66]">或上传实拍图：</span>
+          <span className="text-[11px] font-medium text-[#6E6C66]">或上传自己的图片：</span>
           <label className="np-press inline-flex cursor-pointer items-center gap-1 rounded-xl border border-black/[0.08] bg-white px-3 py-1.5 text-[11px] font-semibold text-[#161615]">
             <Upload className="h-3.5 w-3.5 text-[#254EDB]" />
             <span>上传饮品杯贴</span>
@@ -307,14 +317,14 @@ export function VlmScannerScreen({ store }: VlmScannerScreenProps) {
               className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-25"
             />
           )}
-          <div className="relative z-10 flex items-center justify-between font-mono text-[10px] text-[#A8A59B]">
+          <div className="relative z-10 flex items-center justify-between text-[11px] text-[#A8A59B]">
             <span className="inline-flex items-center gap-1">
-              <ScanLine className="h-3 w-3 text-[#FF4D00]" />
-              {scanning ? 'SCANNING...' : 'STRUCTURED EXTRACT OK'}
+              <ScanLine className="h-3.5 w-3.5 text-[#FF4D00]" />
+              {scanning ? '正在识别...' : '识别完成'}
             </span>
-            <span>VLM + CYP1A2</span>
+            <span>本地智能识别</span>
           </div>
-          <div className="relative z-10 mt-2 rounded-xl border border-dashed border-[#FF4D00]/75 bg-black/50 p-2.5 font-mono text-[10.5px] leading-relaxed">
+          <div className="relative z-10 mt-2 rounded-xl border border-dashed border-[#FF4D00]/75 bg-black/50 p-2.5 text-[11px] leading-relaxed">
             {activeResult.ocrLines.map((line, i) => (
               <div key={i} className="truncate">
                 {line}
@@ -329,11 +339,11 @@ export function VlmScannerScreen({ store }: VlmScannerScreenProps) {
               <span className="text-[14px] font-bold text-[#161615]">
                 {activeResult.drink.brand} · {activeResult.drink.name}
               </span>
-              <span className="rounded-full bg-[#161615] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#FAF9F6] tabular-nums">
-                {activeResult.drink.mg} mg
+              <span className="rounded-full bg-[#161615] px-2.5 py-0.5 text-[11px] font-semibold text-[#FAF9F6] tabular-nums">
+                约 {activeResult.drink.mg} 毫克咖啡因
               </span>
             </div>
-            <p className="text-[11.5px] text-[#6E6C66]">{activeResult.drink.lTheanineNote}</p>
+            <p className="text-[11.5px] text-[#6E6C66]">{sanitizeUiText(activeResult.drink.lTheanineNote)}</p>
             <div
               className={`flex items-start gap-2 rounded-xl border p-3 text-[12px] leading-relaxed ${
                 drinkRisk.isLate
@@ -346,7 +356,7 @@ export function VlmScannerScreen({ store }: VlmScannerScreenProps) {
               ) : (
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#1F7A5C]" />
               )}
-              <span>{drinkRisk.advice}</span>
+              <span>{sanitizeUiText(drinkRisk.advice)}</span>
             </div>
 
             <div className="flex flex-wrap gap-2">
@@ -354,23 +364,23 @@ export function VlmScannerScreen({ store }: VlmScannerScreenProps) {
                 type="button"
                 onClick={() => {
                   store.addCampusDrink(activeResult.drink, activeResult.drinkHour);
-                  setNotice(`已注入 ${formatClock(activeResult.drinkHour)}「${activeResult.drink.brand}·${activeResult.drink.name}」`);
+                  setNotice(`已记录 ${formatClock(activeResult.drinkHour)}「${activeResult.drink.brand}·${activeResult.drink.name}」`);
                 }}
                 className="np-press inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#161615] px-3 py-2 text-[12px] font-semibold text-[#FAF9F6]"
               >
                 <Coffee className="h-3.5 w-3.5" />
-                记录到今日 ({formatClock(activeResult.drinkHour)})
+                记入今日 ({formatClock(activeResult.drinkHour)})
               </button>
               {drinkRisk.isLate && (
                 <button
                   type="button"
                   onClick={() => {
                     store.addCampusDrink(drinkRisk.saferAlternative, activeResult.drinkHour);
-                    setNotice(`已改用安全替代「${drinkRisk.saferAlternative.brand}·${drinkRisk.saferAlternative.name} (${drinkRisk.saferAlternative.mg}mg)」`);
+                    setNotice(`已改记低咖啡因饮品「${drinkRisk.saferAlternative.brand}·${drinkRisk.saferAlternative.name} (${drinkRisk.saferAlternative.mg}mg)」`);
                   }}
                   className="np-press inline-flex items-center justify-center rounded-xl bg-[#1F7A5C] px-3.5 py-2 text-[12px] font-semibold text-white"
                 >
-                  改用 {drinkRisk.saferAlternative.name} ({drinkRisk.saferAlternative.mg}mg)
+                  改喝 {drinkRisk.saferAlternative.name} ({drinkRisk.saferAlternative.mg}mg)
                 </button>
               )}
             </div>
@@ -385,10 +395,9 @@ export function VlmScannerScreen({ store }: VlmScannerScreenProps) {
                 key={t.id}
                 className="np-subcard flex items-center justify-between px-3 py-2 text-[12px]"
               >
-                <span className="font-semibold text-[#161615]">🔒 {t.title}</span>
-                <span className="font-mono text-[11px] text-[#254EDB] tabular-nums">
-                  D{Math.floor((t.start_time ?? 0) / 24) + 1} {formatClock(t.start_time ?? 8)} ·{' '}
-                  {t.duration_min}m
+                <span className="font-semibold text-[#161615]">{t.title}</span>
+                <span className="text-[11px] font-medium text-[#254EDB] tabular-nums">
+                  {formatDayClock(t.start_time ?? 8)} · {t.duration_min} 分钟
                 </span>
               </div>
             ))}
@@ -396,11 +405,11 @@ export function VlmScannerScreen({ store }: VlmScannerScreenProps) {
               type="button"
               onClick={() => {
                 store.addTasks(activeResult.tasks);
-                setNotice(`已将 ${activeResult.tasks.length} 节课程作为不可移动锚点加入日程！`);
+                setNotice(`已将 ${activeResult.tasks.length} 节固定课程加入日程`);
               }}
               className="np-press w-full rounded-xl bg-[#254EDB] py-2.5 text-[12.5px] font-semibold text-white"
             >
-              一键注入锁定课程锚点并排雷
+              一键加入固定日程
             </button>
           </div>
         )}

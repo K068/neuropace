@@ -15,7 +15,7 @@ export function PreviewDeviceSwitcher({
 }: PreviewDeviceSwitcherProps) {
   return (
     <div
-      className="np-glass-bar fixed right-3 bottom-3 z-50 flex items-center gap-1 rounded-full border p-1 shadow-lg"
+      className="np-glass-bar fixed right-4 bottom-4 z-50 flex items-center gap-1 rounded-full border p-1 shadow-lg"
       role="group"
       aria-label="双端视图切换"
     >

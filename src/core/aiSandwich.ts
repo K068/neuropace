@@ -16,9 +16,10 @@ export interface PromptPayload {
 export type LlmTextCaller = (prompt: PromptPayload) => Promise<string>;
 
 function formatHourClock(hour: number): string {
-  const norm = ((hour % 24) + 24) % 24;
-  const hh = Math.floor(norm);
-  const mm = Math.round((norm - hh) * 60) % 60;
+  const totalMin = Math.round(hour * 60);
+  const normMin = ((totalMin % 1440) + 1440) % 1440;
+  const hh = Math.floor(normMin / 60);
+  const mm = normMin % 60;
   return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
 }
 
@@ -103,6 +104,40 @@ function parseChineseDurationMin(seg: string): number {
   return 60;
 }
 
+const CN_HOUR_TOKENS: Record<string, number> = {
+  零: 0,
+  〇: 0,
+  一: 1,
+  二: 2,
+  两: 2,
+  三: 3,
+  四: 4,
+  五: 5,
+  六: 6,
+  七: 7,
+  八: 8,
+  九: 9,
+  十: 10,
+  十一: 11,
+  十二: 12,
+  十三: 13,
+  十四: 14,
+  十五: 15,
+  十六: 16,
+  十七: 17,
+  十八: 18,
+  十九: 19,
+  二十: 20,
+  二十一: 21,
+  二十二: 22,
+  二十三: 23,
+};
+
+function parseHourToken(token: string): number | null {
+  if (/^\d+$/.test(token)) return Number(token);
+  return CN_HOUR_TOKENS[token] ?? null;
+}
+
 function parseChineseClockHour(seg: string): number | undefined {
   if (/早八/.test(seg)) return 8.0;
   const colonM = seg.match(/(?:\b|[^\d])(\d{1,2}):(\d{2})(?:\b|[^\d])/);
@@ -112,11 +147,17 @@ function parseChineseClockHour(seg: string): number | undefined {
     if (/(下午|傍晚|晚上|今晚|明晚)/.test(seg) && h < 12) h += 12;
     return Number(clamp(h + m / 60, 0, 23.75).toFixed(2));
   }
-  const chM = seg.match(/(凌晨|早上|早间|上午|中午|下午|傍晚|晚上|今晚|明晚)?\s*(\d{1,2})\s*点\s*(半|(\d{1,2})\s*分?)?/);
+  const chM = seg.match(
+    /(凌晨|明早|今早|早上|早间|上午|中午|下午|傍晚|晚上|今晚|明晚)?\s*(\d{1,2}|二十[一二三]?|十[一二三四五六七八九]?|[零〇一二两三四五六七八九])\s*点\s*(半|一刻|三刻|(\d{1,2})\s*分?)?/
+  );
   if (chM) {
     const prefix = chM[1] || '';
-    let h = Number(chM[2]);
-    const m = chM[3] === '半' ? 30 : chM[4] ? Number(chM[4]) : 0;
+    const parsedH = parseHourToken(chM[2]);
+    if (parsedH === null) return undefined;
+    let h = parsedH;
+    const tail = chM[3] || '';
+    const m =
+      tail === '半' ? 30 : tail === '一刻' ? 15 : tail === '三刻' ? 45 : chM[4] ? Number(chM[4]) : 0;
     if (/(下午|傍晚|晚上|今晚|明晚)/.test(prefix) && h < 12) h += 12;
     else if (/中午/.test(prefix) && h < 11) h += 12;
     return Number(clamp(h + m / 60, 0, 23.75).toFixed(2));
@@ -126,9 +167,12 @@ function parseChineseClockHour(seg: string): number | undefined {
 
 function cleanSegmentTitle(seg: string): string {
   let s = seg
-    .replace(/^(另外|还要|并且|以及|然后|顺便|还有|得|需要|想|今天|明天|后天|今晚|明晚|明早|凌晨|早上|上午|中午|下午|傍晚|晚上)+/g, '')
+    .replace(/^(另外|还要|并且|以及|然后|顺便|还有|得|需要|想|今天|明天|后天|今晚|明晚|明早|今早|凌晨|早上|上午|中午|下午|傍晚|晚上)+/g, '')
     .replace(/(早八|有节|有一节|有个|有一个|要做|要写|要开|需要完成|完成|搞定)/g, '')
-    .replace(/(凌晨|早上|上午|中午|下午|傍晚|晚上)?\s*\d{1,2}(:\d{2}|点(半|\d{1,2}分?)?)/g, '')
+    .replace(
+      /(凌晨|明早|今早|早上|早间|上午|中午|下午|傍晚|晚上|今晚|明晚)?\s*(?:\d{1,2}:\d{2}|(?:\d{1,2}|[零〇一二两三四五六七八九十]+)\s*点(?:半|一刻|三刻|\d{1,2}分?)?)/g,
+      ''
+    )
     .replace(/\d+(?:\.\d+)?\s*(?:个?小时|分钟|min|h)|半小时/gi, '')
     .trim();
   if (!s) s = seg.slice(0, 12).trim();
@@ -149,21 +193,34 @@ export function fallbackParseChineseSchedule(
 
   const items: ScheduleTaskItem[] = [];
   let lastDayOffset = nowHour >= 24 ? 24 : 0;
+  const nowClock = ((nowHour % 24) + 24) % 24;
 
   segments.forEach((seg, idx) => {
     let dayOffset = lastDayOffset;
-    if (/(后天)/.test(seg)) dayOffset = 48;
-    else if (/(明天|明早|明晚|次日)/.test(seg)) dayOffset = 24;
-    else if (/(今天|今晚|下午|中午|早上)/.test(seg)) dayOffset = 0;
-    lastDayOffset = dayOffset;
+    let hasExplicitDay = false;
+    if (/(后天)/.test(seg)) {
+      dayOffset = 48;
+      hasExplicitDay = true;
+    } else if (/(明天|明早|明晚|次日)/.test(seg)) {
+      dayOffset = 24;
+      hasExplicitDay = true;
+    } else if (/(今天|今日|今早|今晚)/.test(seg)) {
+      dayOffset = 0;
+      hasExplicitDay = true;
+    }
 
     const clockHour = parseChineseClockHour(seg);
-    const hasExplicitFixKeyword = /(早八|高数|物理课|英语课|专业课|开会|例会|会议|面试|考试|答辩|课程|上课)/.test(
+    if (!hasExplicitDay && dayOffset === 0 && clockHour !== undefined && clockHour < nowClock - 0.25) {
+      dayOffset = 24;
+    }
+    lastDayOffset = dayOffset;
+
+    const hasExplicitFixKeyword = /(早八|高数|微积分|物理课|英语课|专业课|开会|例会|会议|面试|考试|测验|小测|实验|答辩|课程|上课|讲座|汇报|答疑)/.test(
       seg
     );
     const startTime =
       clockHour !== undefined ? Number(clamp(dayOffset + clockHour, 0, 71.5).toFixed(2)) : undefined;
-    const isFixed = startTime !== undefined && (hasExplicitFixKeyword || /锁定/.test(seg));
+    const isFixed = startTime !== undefined && (hasExplicitFixKeyword || /锁定|固定/.test(seg));
     const durationMin = parseChineseDurationMin(seg);
     const title = cleanSegmentTitle(seg);
     const load = inferCognitiveLoadFromTitle(`${seg} ${title}`);

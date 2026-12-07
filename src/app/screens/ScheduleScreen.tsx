@@ -2,7 +2,7 @@ import { CalendarSync, Camera, ChevronRight, Cpu, Lock, LockOpen, Plus, Sparkles
 import { NaturalLanguageBar } from '../components/shared/NaturalLanguageBar';
 import type { AppRouter } from '../navigation/useAppRouter';
 import type { NeuroPaceStore } from '../state/useNeuroPaceStore';
-import { cognitiveLoadMeta, formatClock, formatDayClock } from '../utils/timeFormat';
+import { cognitiveLoadMeta, formatDayClock, formatTimeSpan } from '../utils/timeFormat';
 
 interface ScheduleScreenProps {
   store: NeuroPaceStore;
@@ -11,8 +11,14 @@ interface ScheduleScreenProps {
 
 export function ScheduleScreen({ store, router }: ScheduleScreenProps) {
   const { input, output } = store;
-  const fixedPlacements = output.placements.filter((p) => p.is_fixed);
-  const flexPlacements = output.placements.filter((p) => !p.is_fixed);
+  const fixedPlacements = output.placements
+    .filter((p) => p.is_fixed)
+    .slice()
+    .sort((a, b) => a.start_hour - b.start_hour);
+  const flexPlacements = output.placements
+    .filter((p) => !p.is_fixed)
+    .slice()
+    .sort((a, b) => a.start_hour - b.start_hour);
 
   return (
     <div className="space-y-3.5 p-3.5">
@@ -41,7 +47,7 @@ export function ScheduleScreen({ store, router }: ScheduleScreenProps) {
             className="np-press inline-flex items-center gap-1.5 rounded-xl border border-black/[0.08] bg-white/80 px-3 py-1.5 text-[12px] font-medium text-[#161615]"
           >
             <Cpu className="h-3.5 w-3.5 text-[#161615]" />
-            AI 排雷思考链
+            智能分析
           </button>
           <button
             type="button"
@@ -49,7 +55,7 @@ export function ScheduleScreen({ store, router }: ScheduleScreenProps) {
             className="np-press inline-flex items-center gap-1.5 rounded-xl border border-black/[0.08] bg-white/80 px-3 py-1.5 text-[12px] font-medium text-[#161615]"
           >
             <Camera className="h-3.5 w-3.5 text-[#1F7A5C]" />
-            拍课表
+            拍照录课
           </button>
         </div>
 
@@ -237,7 +243,7 @@ export function ScheduleScreen({ store, router }: ScheduleScreenProps) {
                         )}
                       </div>
                       <div className="mt-0.5 text-[11px] text-[#6E6C66] tabular-nums">
-                        {formatDayClock(p.start_hour)}–{formatClock(p.end_hour)} · 预计精力{' '}
+                        {formatTimeSpan(p.start_hour, p.end_hour)} · 预计精力{' '}
                         {p.avgAlertness}%
                       </div>
                     </div>

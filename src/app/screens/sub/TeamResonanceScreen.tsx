@@ -9,6 +9,7 @@ import {
 } from '../../../core';
 import { copyTextToClipboard } from '../../bridge/platformBridge';
 import type { NeuroPaceStore } from '../../state/useNeuroPaceStore';
+import { sanitizeUiText } from '../../utils/plainCopy';
 
 const MEMBER_COLORS = ['#254EDB', '#1F7A5C', '#FF4D00', '#6E56CF', '#0E7490'];
 
@@ -28,11 +29,13 @@ export function TeamResonanceScreen({ store }: TeamResonanceScreenProps) {
         label: t.title,
       }));
     const firstSleep = input.sleepBlocks[0];
+    const phi = input.memoryStore.params.phi;
+    const sleepStyle = phi <= 3.3 ? '偏早睡型' : phi >= 4.9 ? '偏晚睡型' : '常规作息';
     return {
       id: 'me-current',
       nickname: '我 (当前设备)',
-      roleTag: `t½ ${input.memoryStore.params.halfLife.toFixed(1)}h`,
-      phi: input.memoryStore.params.phi,
+      roleTag: sleepStyle,
+      phi,
       halfLife: input.memoryStore.params.halfLife,
       bedHour: firstSleep ? firstSleep.start % 24 || 23.5 : 23.5,
       sleepDuration: firstSleep ? firstSleep.end - firstSleep.start : 7.5,
@@ -59,7 +62,7 @@ export function TeamResonanceScreen({ store }: TeamResonanceScreenProps) {
   const handleAddByCode = () => {
     const decoded = decodeResonanceCode(codeInput);
     if (!decoded) {
-      setCodeError('短码格式无效，请粘贴以 NP1- 开头的节律共振短码');
+      setCodeError('分享码格式不对，请粘贴队友复制的完整分享码');
       return;
     }
     setCodeError('');
@@ -83,7 +86,7 @@ export function TeamResonanceScreen({ store }: TeamResonanceScreenProps) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Users className="h-4 w-4 text-[#254EDB]" />
-            <h3 className="text-[14px] font-bold text-[#161615]">赛队 / 寝室零隐私脑力共振</h3>
+            <h3 className="text-[14px] font-bold text-[#161615]">团队协作好时段（不泄露日程内容）</h3>
           </div>
           <div className="flex items-center gap-1.5">
             <button
@@ -103,12 +106,12 @@ export function TeamResonanceScreen({ store }: TeamResonanceScreenProps) {
               className="np-press inline-flex items-center gap-1 rounded-full bg-[#161615] px-2.5 py-1 text-[10.5px] font-semibold text-[#FAF9F6]"
             >
               {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-              {copied ? '已复制短码' : '复制我的短码'}
+              {copied ? '已复制分享码' : '复制我的分享码'}
             </button>
           </div>
         </div>
 
-        <div className="np-subcard truncate px-3 py-1.5 font-mono text-[10px] text-[#585650]">
+        <div className="np-subcard truncate px-3 py-1.5 text-[10.5px] text-[#585650]">
           {myCode}
         </div>
 
@@ -117,8 +120,8 @@ export function TeamResonanceScreen({ store }: TeamResonanceScreenProps) {
             type="text"
             value={codeInput}
             onChange={(e) => setCodeInput(e.target.value)}
-            placeholder="粘贴队友 NP1-... 共振短码"
-            className="min-w-[170px] flex-1 rounded-xl border border-black/[0.08] bg-white/85 px-3 py-1.5 font-mono text-[11px] focus:border-[#254EDB] focus:outline-none"
+            placeholder="粘贴队友发来的作息分享码"
+            className="min-w-[170px] flex-1 rounded-xl border border-black/[0.08] bg-white/85 px-3 py-1.5 text-[11px] focus:border-[#254EDB] focus:outline-none"
           />
           <button
             type="button"
@@ -126,7 +129,7 @@ export function TeamResonanceScreen({ store }: TeamResonanceScreenProps) {
             className="np-press inline-flex items-center gap-1 rounded-xl bg-[#254EDB] px-3 py-1.5 text-[11px] font-semibold text-white"
           >
             <Plus className="h-3.5 w-3.5" />
-            添加
+            添加队友
           </button>
           <button
             type="button"
@@ -134,7 +137,7 @@ export function TeamResonanceScreen({ store }: TeamResonanceScreenProps) {
             className="np-press inline-flex items-center gap-1 rounded-xl border border-black/[0.08] bg-white px-3 py-1.5 text-[11px] font-semibold text-[#161615]"
           >
             <Sparkles className="h-3.5 w-3.5 text-[#254EDB]" />
-            加载华科 4 人科创赛队
+            示例：4 人小组
           </button>
         </div>
         {codeError && <div className="text-[11px] font-medium text-[#FF4D00]">{codeError}</div>}
@@ -168,8 +171,8 @@ export function TeamResonanceScreen({ store }: TeamResonanceScreenProps) {
       {/* 48h Resonance Chart */}
       <section className="np-glass-card space-y-2 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h4 className="text-[13.5px] font-bold text-[#161615]">48 小时团队联合清醒度共振</h4>
-          <span className="text-[11px] font-semibold text-[#1F7A5C]">{report.bestWindowSummary}</span>
+          <h4 className="text-[13.5px] font-bold text-[#161615]">未来两天大家精力都不错的时段</h4>
+          <span className="text-[11px] font-semibold text-[#1F7A5C]">{sanitizeUiText(report.bestWindowSummary)}</span>
         </div>
 
         <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full">
@@ -225,7 +228,7 @@ export function TeamResonanceScreen({ store }: TeamResonanceScreenProps) {
               fill="#6E6C66"
               className="tabular-nums"
             >
-              {h === 0 ? 'D1 00:00' : h === 24 ? 'D2 00:00' : h === 48 ? 'D3 00:00' : `${h % 24}:00`}
+              {h === 0 ? '今天 00:00' : h === 24 ? '明天 00:00' : h === 48 ? '后天 00:00' : `${h % 24}:00`}
             </text>
           ))}
         </svg>
@@ -235,30 +238,30 @@ export function TeamResonanceScreen({ store }: TeamResonanceScreenProps) {
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <section className="np-glass-card space-y-2 border-[#1F7A5C]/30 bg-[#1F7A5C]/[0.05] p-3.5">
           <div className="text-[12px] font-bold text-[#1F7A5C]">
-            黄金共创窗口（全员无课 & 均≥70%）
+            适合一起开会 / 讨论的时段（全员有空且精力 ≥70%）
           </div>
           {report.goldenWindows.slice(0, 3).map((gw) => (
             <div key={gw.id} className="np-subcard p-2.5 text-[11px]">
               <div className="flex justify-between font-bold text-[#161615] tabular-nums">
-                <span>{gw.label}</span>
-                <span className="text-[#1F7A5C]">最低 {gw.minTeamAlertness}%</span>
+                <span>{sanitizeUiText(gw.label)}</span>
+                <span className="text-[#1F7A5C]">最低精力 {gw.minTeamAlertness}%</span>
               </div>
-              <p className="mt-0.5 text-[10px] text-[#6E6C66]">{gw.recommendation}</p>
+              <p className="mt-0.5 text-[10px] text-[#6E6C66]">{sanitizeUiText(gw.recommendation)}</p>
             </div>
           ))}
         </section>
 
         <section className="np-glass-card space-y-2 p-3.5">
           <div className="text-[12px] font-bold text-[#161615]">
-            异步错峰窗口（忙闲冲突或脑力分化）
+            适合各自干活的时段（时间冲突或状态不一致）
           </div>
           {report.asyncWindows.slice(0, 2).map((aw) => (
             <div key={aw.id} className="np-subcard p-2.5 text-[11px]">
               <div className="flex justify-between font-bold text-[#161615] tabular-nums">
-                <span>{aw.label}</span>
-                <span className="text-[#FF4D00]">最低 {aw.minTeamAlertness}%</span>
+                <span>{sanitizeUiText(aw.label)}</span>
+                <span className="text-[#FF4D00]">最低精力 {aw.minTeamAlertness}%</span>
               </div>
-              <p className="mt-0.5 text-[10px] text-[#6E6C66]">{aw.recommendation}</p>
+              <p className="mt-0.5 text-[10px] text-[#6E6C66]">{sanitizeUiText(aw.recommendation)}</p>
             </div>
           ))}
         </section>

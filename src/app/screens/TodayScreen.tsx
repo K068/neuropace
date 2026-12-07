@@ -16,13 +16,13 @@ import { useMemo } from 'react';
 import { buildDeterministicTacticalBriefing } from '../../core';
 import { CircadianDial } from '../components/shared/CircadianDial';
 import { Oscilloscope72h } from '../components/shared/Oscilloscope72h';
-import { ScienceBadge } from '../components/shared/ScienceBadge';
 import type { AppRouter } from '../navigation/useAppRouter';
 import type { NeuroPaceStore } from '../state/useNeuroPaceStore';
 import { sanitizeUiText } from '../utils/plainCopy';
 import {
   formatClock,
   formatDayClock,
+  formatTimeSpan,
   getLocalHourDecimal,
   getStatusGreeting,
 } from '../utils/timeFormat';
@@ -86,8 +86,6 @@ export function TodayScreen({ variant, store, router }: TodayScreenProps) {
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <ScienceBadge refKey="borbely" compact />
-            <ScienceBadge refKey="ekf_s1" compact />
             <button
               type="button"
               onClick={() => router.switchTab('schedule')}
@@ -99,14 +97,14 @@ export function TodayScreen({ variant, store, router }: TodayScreenProps) {
           </div>
         </div>
 
-        {/* AI 战术决策舱 5 大金奖快捷入口 */}
+        {/* 常用功能快捷入口 */}
         <div className="np-stagger-1 grid grid-cols-5 gap-2.5">
           {[
-            { kind: 'pvt-lab' as const, icon: Zap, color: '#FF4D00', title: '15s 疲劳听诊', sub: 'PVT 盲区抓包' },
-            { kind: 'icu-rescue' as const, icon: Siren, color: '#FF4D00', title: '熬夜破防 ICU', sub: '平行宇宙止损' },
-            { kind: 'vlm-scanner' as const, icon: Camera, color: '#254EDB', title: '拍茶咖/课表', sub: '识隐形咖啡因' },
-            { kind: 'ai-tactical' as const, icon: Cpu, color: '#161615', title: 'AI 三明治排雷', sub: '5步零幻觉推演' },
-            { kind: 'team-resonance' as const, icon: Users, color: '#1F7A5C', title: '赛队脑力共振', sub: '黄金共创合盘' },
+            { kind: 'pvt-lab' as const, icon: Zap, color: '#FF4D00', title: '15 秒反应测试', sub: '测测是不是隐性疲劳' },
+            { kind: 'icu-rescue' as const, icon: Siren, color: '#FF4D00', title: '熬夜后恢复', sub: '硬扛与补救对比' },
+            { kind: 'vlm-scanner' as const, icon: Camera, color: '#254EDB', title: '拍照识饮品/课表', sub: '查咖啡因 · 录课表' },
+            { kind: 'ai-tactical' as const, icon: Cpu, color: '#161615', title: '智能日程分析', sub: '一句话安排时间' },
+            { kind: 'team-resonance' as const, icon: Users, color: '#1F7A5C', title: '团队协作时间', sub: '找大家都清醒的时段' },
           ].map((entry) => {
             const Icon = entry.icon;
             return (
@@ -189,7 +187,7 @@ export function TodayScreen({ variant, store, router }: TodayScreenProps) {
                             {p.title}
                           </div>
                           <div className="text-[11px] text-[#6E6C66] tabular-nums">
-                            {formatDayClock(p.start_hour)}–{formatClock(p.end_hour)} · 预计精力{' '}
+                            {formatTimeSpan(p.start_hour, p.end_hour)} · 预计精力{' '}
                             {p.avgAlertness}%
                           </div>
                         </div>
@@ -326,14 +324,11 @@ export function TodayScreen({ variant, store, router }: TodayScreenProps) {
         </div>
       </section>
 
-      {/* 手机端 AI 战术决策快捷舱 */}
+      {/* 手机端常用工具入口 */}
       <section className="np-stagger-2 np-glass-card space-y-2.5 p-3.5">
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5">
-            <span className="text-[12.5px] font-bold text-[#161615]">AI 战术决策舱</span>
-            <ScienceBadge refKey="borbely" compact />
-          </div>
-          <ScienceBadge refKey="ekf_s1" compact />
+          <span className="text-[12.5px] font-bold text-[#161615]">常用工具</span>
+          <span className="text-[10.5px] text-[#6E6C66]">按你的作息实时计算</span>
         </div>
         <div className="grid grid-cols-2 gap-2">
           <button
@@ -343,8 +338,8 @@ export function TodayScreen({ variant, store, router }: TodayScreenProps) {
           >
             <Zap className="h-4 w-4 shrink-0 text-[#FF4D00]" />
             <div className="min-w-0">
-              <div className="truncate text-[11.5px] font-bold text-[#161615]">15s 疲劳听诊</div>
-              <div className="truncate text-[9.5px] text-[#6E6C66]">抓包隐性盲区</div>
+              <div className="truncate text-[11.5px] font-bold text-[#161615]">15 秒反应测试</div>
+              <div className="truncate text-[9.5px] text-[#6E6C66]">测测隐性疲劳</div>
             </div>
           </button>
           <button
@@ -354,8 +349,8 @@ export function TodayScreen({ variant, store, router }: TodayScreenProps) {
           >
             <Siren className="h-4 w-4 shrink-0 text-[#FF4D00]" />
             <div className="min-w-0">
-              <div className="truncate text-[11.5px] font-bold text-[#161615]">熬夜破防 ICU</div>
-              <div className="truncate text-[9.5px] text-[#6E6C66]">双线止损对比</div>
+              <div className="truncate text-[11.5px] font-bold text-[#161615]">熬夜后恢复</div>
+              <div className="truncate text-[9.5px] text-[#6E6C66]">科学补救方案</div>
             </div>
           </button>
           <button
@@ -365,8 +360,8 @@ export function TodayScreen({ variant, store, router }: TodayScreenProps) {
           >
             <Camera className="h-4 w-4 shrink-0 text-[#254EDB]" />
             <div className="min-w-0">
-              <div className="truncate text-[11.5px] font-bold text-[#161615]">拍茶咖/课表</div>
-              <div className="truncate text-[9.5px] text-[#6E6C66]">识隐形咖啡因</div>
+              <div className="truncate text-[11.5px] font-bold text-[#161615]">拍饮品 / 课表</div>
+              <div className="truncate text-[9.5px] text-[#6E6C66]">查咖啡因 · 录课表</div>
             </div>
           </button>
           <button
@@ -376,8 +371,8 @@ export function TodayScreen({ variant, store, router }: TodayScreenProps) {
           >
             <Cpu className="h-4 w-4 shrink-0 text-[#161615]" />
             <div className="min-w-0">
-              <div className="truncate text-[11.5px] font-bold text-[#161615]">AI 三明治排雷</div>
-              <div className="truncate text-[9.5px] text-[#6E6C66]">零幻觉推演</div>
+              <div className="truncate text-[11.5px] font-bold text-[#161615]">智能日程分析</div>
+              <div className="truncate text-[9.5px] text-[#6E6C66]">一句话排好安排</div>
             </div>
           </button>
         </div>
@@ -388,7 +383,7 @@ export function TodayScreen({ variant, store, router }: TodayScreenProps) {
         >
           <span className="inline-flex items-center gap-2 text-[11.5px] font-bold text-[#161615]">
             <Users className="h-4 w-4 text-[#1F7A5C]" />
-            赛队 / 寝室脑力共振寻优（48h 黄金共创合盘）
+            团队协作好时段（找大家都精力好的空档）
           </span>
           <ChevronRight className="h-3.5 w-3.5 text-[#8C8980]" />
         </button>

@@ -1,7 +1,6 @@
 import { Activity, ChevronRight, Zap } from 'lucide-react';
 import { useMemo } from 'react';
 import { BehavioralCheckIn } from '../components/shared/BehavioralCheckIn';
-import { ScienceBadge } from '../components/shared/ScienceBadge';
 import type { AppRouter } from '../navigation/useAppRouter';
 import type { DialogueEngineContext, DialogueQuickActionKind } from '../nlu/feelingDialogueEngine';
 import type { NeuroPaceStore } from '../state/useNeuroPaceStore';
@@ -134,12 +133,11 @@ export function CalibrateScreen({ store, router }: CalibrateScreenProps) {
             <div className="flex items-center gap-2">
               <Zap className="h-4 w-4 text-[#FF4D00]" />
               <h3 className="text-[13.5px] font-bold text-[#161615]">
-                15 秒微版 PVT × 眼部疲劳盲区听诊
+                15 秒反应力小测试
               </h3>
-              <ScienceBadge refKey="vandongen" compact />
             </div>
             <p className="mt-1 text-[11.5px] text-[#6E6C66]">
-              用毫秒反应时抓包“以为自己还清醒”的主观钝化盲区，并驱动 5×5 EKF 实时收窄误差带。
+              快速测一下你的真实反应速度，帮你发现“以为自己不困、其实已经累了”的情况，让精力预测越来越准。
             </p>
           </div>
           <button
@@ -147,7 +145,7 @@ export function CalibrateScreen({ store, router }: CalibrateScreenProps) {
             onClick={() => router.push({ kind: 'pvt-lab' })}
             className="np-press inline-flex items-center gap-1 rounded-xl bg-[#FF4D00] px-3.5 py-2 text-[12px] font-bold text-white"
           >
-            开始 15s 实测
+            开始 15 秒测试
             <ChevronRight className="h-3.5 w-3.5" />
           </button>
         </div>

@@ -11,8 +11,8 @@ import {
   detectFatigueBlindSpot,
   evaluatePvtTrials,
 } from '../../../core';
-import { ScienceBadge } from '../../components/shared/ScienceBadge';
 import type { NeuroPaceStore } from '../../state/useNeuroPaceStore';
+import { sanitizeUiText } from '../../utils/plainCopy';
 
 const SUBJ_LEVELS = [
   { label: '很清醒', kss: 2.0 },
@@ -46,16 +46,16 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
     'sleep_onset_over_30m'
   );
 
-  // 5-trial PVT
+  // 5 次反应力测试
   const [trialPhase, setTrialPhase] = useState<TrialPhase>('idle');
   const [rtList, setRtList] = useState<number[]>([]);
   const [falseStartHint, setFalseStartHint] = useState('');
   const stimTimeRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Optional local edge camera
+  // 可选本地前置镜头辅助
   const [camEnabled, setCamEnabled] = useState(false);
-  const [camStatus, setCamStatus] = useState('默认关闭 · 零摄像头/离线亦可精确测定');
+  const [camStatus, setCamStatus] = useState('默认关闭 · 不用摄像头也能准确测试');
   const [blinkCount, setBlinkCount] = useState(0);
   const [droopScore, setDroopScore] = useState(18);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -110,7 +110,7 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
       return;
     }
     if (trialPhase === 'waiting') {
-      setFalseStartHint('抢跑啦！等橙红色靶标亮起后再点击');
+      setFalseStartHint('点太早啦！等屏幕变成橙红色后再点');
       if (timerRef.current !== null) clearTimeout(timerRef.current);
       scheduleNextStimulus(rtList.length);
       return;
@@ -126,11 +126,11 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
   const toggleCamera = async () => {
     if (camEnabled) {
       stopCamera();
-      setCamStatus('已关闭端侧眼部辅助');
+      setCamStatus('已关闭镜头辅助');
       return;
     }
     if (!navigator.mediaDevices?.getUserMedia) {
-      setCamStatus('当前环境不支持摄像头 API，不影响 15s PVT 测定');
+      setCamStatus('当前环境不支持摄像头，直接触控测试即可');
       return;
     }
     try {
@@ -140,7 +140,7 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
       });
       streamRef.current = stream;
       setCamEnabled(true);
-      setCamStatus('端侧本地运算中 · 画面绝不上传云端');
+      setCamStatus('仅本地识别眨眼 · 画面不会上传');
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
         void videoRef.current.play();
@@ -174,7 +174,7 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
       };
       rafCamRef.current = requestAnimationFrame(loop);
     } catch {
-      setCamStatus('未授予摄像头权限或无镜头，已切回纯触控 PVT 模式');
+      setCamStatus('未开启摄像头权限，已切换为触控测试');
       setCamEnabled(false);
     }
   };
@@ -191,18 +191,17 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
     setCommitResult(res);
   };
 
+  const selectedLevelLabel =
+    SUBJ_LEVELS.find((lv) => Math.abs(subjectiveKss - lv.kss) < 0.2)?.label ?? '中等';
+
   return (
     <div className="space-y-3.5 p-3.5">
       <section className="np-glass-card space-y-3 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-mono text-[10px] font-bold text-[#FF4D00]">PVT.15S</span>
-              <ScienceBadge refKey="vandongen" compact />
-              <ScienceBadge refKey="ekf_s1" compact />
-            </div>
+            <span className="text-[11px] font-bold text-[#FF4D00]">15 秒反应力测试</span>
             <h3 className="mt-0.5 text-[14.5px] font-bold text-[#161615]">
-              ⚡ 15 秒真实脑力与疲劳盲区听诊舱
+              测测你是不是“以为自己不困，其实已经累了”
             </h3>
           </div>
         </div>
@@ -210,9 +209,9 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
         {/* 3-Step Tabs */}
         <div className="grid grid-cols-3 gap-1.5">
           {[
-            { id: 1 as const, label: '01 主观+锚点' },
-            { id: 2 as const, label: '02 15s PVT 实测' },
-            { id: 3 as const, label: '03 盲区+EKF收敛' },
+            { id: 1 as const, label: '1. 选当前感觉' },
+            { id: 2 as const, label: '2. 15 秒测反应' },
+            { id: 3 as const, label: '3. 查看结果' },
           ].map((s) => (
             <button
               key={s.id}
@@ -234,9 +233,9 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
         <section className="np-glass-card space-y-3.5 p-4">
           <div>
             <div className="mb-2 flex items-center justify-between text-[12.5px]">
-              <strong className="text-[#161615]">你觉得自己此刻清醒吗？（主观自评）</strong>
-              <span className="font-mono text-[11px] font-bold text-[#254EDB]">
-                KSS {subjectiveKss.toFixed(1)}
+              <strong className="text-[#161615]">现在感觉有多困？</strong>
+              <span className="text-[11.5px] font-bold text-[#254EDB]">
+                自评：{selectedLevelLabel}
               </span>
             </div>
             <div className="grid grid-cols-5 gap-1.5">
@@ -259,7 +258,7 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
 
           <div>
             <div className="mb-2 text-[12px] font-bold text-[#161615]">
-              零穿戴行为锚点分流（可选：自动判别慢代谢 vs 生物钟偏晚）
+              最近有这些情况吗？（可选，帮系统更懂你的作息）
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {BEHAVIORAL_ANCHOR_CATALOG.slice(0, 4).map((item) => {
@@ -274,7 +273,9 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
                     }`}
                   >
                     <div className="text-[11.5px] font-bold text-[#161615]">{item.question}</div>
-                    <div className="mt-0.5 text-[10px] text-[#6E6C66]">{item.targetDescription}</div>
+                    <div className="mt-0.5 text-[10px] text-[#6E6C66]">
+                      {sanitizeUiText(item.targetDescription)}
+                    </div>
                   </button>
                 );
               })}
@@ -287,7 +288,7 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
             className="np-press inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#FF4D00] py-2.5 text-[12.5px] font-bold text-white"
           >
             <Zap className="h-4 w-4" />
-            进入 15 秒毫秒实测
+            开始 15 秒反应测试
           </button>
         </section>
       )}
@@ -307,8 +308,8 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
               {camEnabled ? <Camera className="h-3.5 w-3.5" /> : <CameraOff className="h-3.5 w-3.5" />}
               <span>
                 {camEnabled
-                  ? '端侧眼部感知开启中'
-                  : '开启端侧摄像头眼部疲劳辅助感知（纯本地不上传）'}
+                  ? '镜头辅助已开启（仅本地识别）'
+                  : '开启前置镜头看眨眼频率（可选，不上传）'}
               </span>
             </button>
             <div className="flex items-center gap-2 text-[10.5px] text-[#6E6C66] tabular-nums">
@@ -320,8 +321,8 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
                     playsInline
                     className="h-7 w-9 rounded-lg object-cover"
                   />
-                  <span className="font-mono font-semibold text-[#1F7A5C]">
-                    眨眼 {blinkCount} · 闭合度 {droopScore}%
+                  <span className="font-semibold text-[#1F7A5C]">
+                    眨眼 {blinkCount} 次 · 疲惫度 {droopScore}%
                   </span>
                 </>
               ) : (
@@ -346,18 +347,18 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
             {trialPhase === 'idle' && (
               <>
                 <Activity className="mb-1.5 h-6 w-6 text-[#254EDB]" />
-                <div className="text-[14px] font-bold">点击开始 5 轮毫秒反应测试</div>
+                <div className="text-[14px] font-bold">点击开始 5 次反应速度测试</div>
                 <div className="mt-1 text-[11px] text-[#6E6C66]">
-                  随机 1.5s–3.5s 亮起橙红信号，看到瞬间立刻点击
+                  1.5 到 3.5 秒内会变橙红色，看到马上点击
                 </div>
               </>
             )}
             {trialPhase === 'waiting' && (
               <>
-                <div className="font-mono text-[11.5px] text-[#A8A59B]">
-                  TRIAL {rtList.length + 1} / 5 · HOLD STEADY
+                <div className="text-[11.5px] text-[#A8A59B] tabular-nums">
+                  第 {rtList.length + 1} / 5 次 · 请保持专注
                 </div>
-                <div className="mt-1 text-[16px] font-bold">紧盯屏幕 · 等待信号亮起...</div>
+                <div className="mt-1 text-[16px] font-bold">盯着屏幕 · 变色马上点...</div>
                 {falseStartHint && (
                   <div className="mt-1 text-[11px] text-[#FF7A45]">{falseStartHint}</div>
                 )}
@@ -365,15 +366,15 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
             )}
             {trialPhase === 'ready' && (
               <>
-                <div className="font-mono text-[13px] font-bold">NOW · TAP!</div>
-                <div className="mt-1 text-[22px] font-bold">立刻点击！</div>
+                <div className="text-[13px] font-bold">就是现在！</div>
+                <div className="mt-1 text-[22px] font-bold">快点击！</div>
               </>
             )}
             {trialPhase === 'done' && (
               <>
                 <CheckCircle2 className="mb-1 h-6 w-6 text-[#1F7A5C]" />
                 <div className="text-[14px] font-bold">
-                  实测完成 · 均反应时 {pvtSummary.meanRtMs} ms (Lapses: {pvtSummary.lapses})
+                  测试完成 · 平均反应 {pvtSummary.meanRtMs} 毫秒（走神 {pvtSummary.lapses} 次）
                 </div>
               </>
             )}
@@ -386,7 +387,7 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
               return (
                 <span
                   key={idx}
-                  className={`rounded-xl px-2.5 py-1 font-mono text-[11px] font-semibold tabular-nums ${
+                  className={`rounded-xl px-2.5 py-1 text-[11px] font-semibold tabular-nums ${
                     val === undefined
                       ? 'bg-black/[0.05] text-[#8C8980]'
                       : isLapse
@@ -394,7 +395,7 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
                         : 'bg-[#254EDB]/12 text-[#254EDB]'
                   }`}
                 >
-                  {val !== undefined ? `${val}ms` : `#${idx + 1} --`}
+                  {val !== undefined ? `${val} 毫秒` : `第 ${idx + 1} 次 --`}
                 </span>
               );
             })}
@@ -413,7 +414,7 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
                 className="np-press inline-flex items-center gap-1 rounded-xl bg-[#FF4D00]/12 px-3 py-1.5 text-[11px] font-bold text-[#FF4D00]"
               >
                 <Sparkles className="h-3.5 w-3.5" />
-                一键载入「硬扛盲区」样本
+                体验：嘴上不困但反应变慢
               </button>
               <button
                 type="button"
@@ -425,7 +426,7 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
                 }}
                 className="np-press rounded-xl border border-black/[0.08] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#585650]"
               >
-                清醒样本
+                体验：精力充沛状态
               </button>
             </div>
 
@@ -435,7 +436,7 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
               onClick={() => setStep(3)}
               className="np-press rounded-xl bg-[#161615] px-4 py-2 text-[11.5px] font-bold text-[#FAF9F6] disabled:opacity-45"
             >
-              查看盲区抓包 →
+              查看测试结果
             </button>
           </div>
         </section>
@@ -458,17 +459,19 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
               )}
               <span>
                 {blindSpot.isBlindSpot
-                  ? '抓包成功：Van Dongen 隐性疲劳盲区'
-                  : '主客观体感一致 · 状态校验通过'}
+                  ? '发现隐性疲劳：身体比你感觉的更累'
+                  : '感觉与状态一致，大脑反应正常'}
               </span>
             </div>
-            <p className="mt-1.5 text-[12px] leading-relaxed text-[#4F4E49]">{blindSpot.message}</p>
+            <p className="mt-1.5 text-[12px] leading-relaxed text-[#4F4E49]">
+              {sanitizeUiText(blindSpot.message)}
+            </p>
 
             <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
               <div className="np-subcard p-2.5">
                 <div className="flex justify-between text-[11px]">
-                  <span className="text-[#6E6C66]">主观自评清醒感</span>
-                  <strong className="tabular-nums">KSS {blindSpot.subjectiveKss}</strong>
+                  <span className="text-[#6E6C66]">自己觉得有多清醒</span>
+                  <strong className="tabular-nums">{selectedLevelLabel}</strong>
                 </div>
                 <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-black/[0.08]">
                   <div
@@ -479,12 +482,12 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
               </div>
               <div className="np-subcard p-2.5">
                 <div className="flex justify-between text-[11px]">
-                  <span className="text-[#6E6C66]">客观 PVT 算力</span>
+                  <span className="text-[#6E6C66]">实测反应精力</span>
                   <strong
                     className="tabular-nums"
                     style={{ color: blindSpot.isBlindSpot ? '#FF4D00' : '#1F7A5C' }}
                   >
-                    {pvtSummary.objectiveAlertnessPct}% ({pvtSummary.meanRtMs}ms)
+                    {pvtSummary.objectiveAlertnessPct}% ({pvtSummary.meanRtMs} 毫秒)
                   </strong>
                 </div>
                 <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-black/[0.08]">
@@ -500,20 +503,18 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
             </div>
             {camEnabled && (
               <div className="mt-2 text-[11px] font-medium text-[#1F7A5C] tabular-nums">
-                端侧眼部辅助：眨眼 {blinkCount} 次 · 眼睑闭合趋势 {droopScore}%
+                镜头辅助记录：眨眼 {blinkCount} 次 · 疲惫度 {droopScore}%
               </div>
             )}
           </div>
 
           <div className="np-subcard space-y-2 p-3.5">
             <div className="flex items-center justify-between text-[11.5px]">
-              <span className="font-mono font-semibold text-[#6E6C66]">
-                5×5 JOSEPH EKF 置信收敛
-              </span>
-              <span className="font-mono font-bold text-[#254EDB] tabular-nums">
+              <span className="font-semibold text-[#6E6C66]">预测准确度更新</span>
+              <span className="font-bold text-[#254EDB] tabular-nums">
                 {commitResult
-                  ? `±${commitResult.beforeBand}% → ±${commitResult.afterBand}%`
-                  : `成熟度 ${input.memoryStore.maturityScore.toFixed(0)}%`}
+                  ? `误差范围从约 ${commitResult.beforeBand}% 缩小到约 ${commitResult.afterBand}%`
+                  : `当前了解程度 ${input.memoryStore.maturityScore.toFixed(0)}%`}
               </span>
             </div>
             <div className="h-2.5 w-full overflow-hidden rounded-full bg-black/[0.08]">
@@ -526,9 +527,9 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
             </div>
             {commitResult && (
               <div className="text-[11.5px] font-semibold text-[#1F7A5C]">
-                ✅ 已写入节律记忆（成熟度 {commitResult.beforeMaturity.toFixed(0)}% →{' '}
+                已记住这次测试结果（了解程度从 {commitResult.beforeMaturity.toFixed(0)}% 提升到{' '}
                 {commitResult.afterMaturity.toFixed(0)}%
-                {commitResult.anchorResult ? ` · ${commitResult.anchorResult.deltaSummary}` : ''}）
+                {commitResult.anchorResult ? ` · ${sanitizeUiText(commitResult.anchorResult.deltaSummary)}` : ''}）
               </div>
             )}
           </div>
@@ -538,7 +539,7 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
             onClick={handleCommit}
             className="np-press w-full rounded-xl bg-[#254EDB] py-2.5 text-[12.5px] font-bold text-white"
           >
-            {commitResult ? '再次巩固写入个人节律记忆' : '写入个人节律记忆（触发 EKF 实时收敛）'}
+            {commitResult ? '再次保存测试结果' : '保存结果，让精力预测更准'}
           </button>
         </section>
       )}

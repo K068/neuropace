@@ -56,15 +56,15 @@ export function getSubScreenTitle(route: SubScreenRoute): string {
     case 'backup':
       return '数据备份与重置';
     case 'ai-tactical':
-      return 'AI 三明治战术排雷';
+      return '智能日程分析';
     case 'vlm-scanner':
-      return '拍茶咖与课表识别';
+      return '拍照识饮品与课表';
     case 'pvt-lab':
-      return '15 秒疲劳盲区听诊';
+      return '15 秒反应力测试';
     case 'icu-rescue':
-      return '熬夜破防 ICU 急救';
+      return '熬夜后恢复方案';
     case 'team-resonance':
-      return '赛队脑力共振合盘';
+      return '团队协作好时段';
   }
 }
 

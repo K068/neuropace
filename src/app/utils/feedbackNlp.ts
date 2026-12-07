@@ -147,7 +147,7 @@ export const FEEDBACK_QUESTION_BANK: FeedbackQuestionItem[] = [
     id: 'q-wind-3',
     kind: 'midnight_second_wind',
     title: '白天犯困，结果到了凌晨精神得像白天',
-    hint: '帮你识别夜猫子相位偏移并修正全天精力曲线',
+    hint: '帮你识别是不是偏晚睡习惯，并调整全天精力预测',
     defaultHour: 24.0,
   },
 ];

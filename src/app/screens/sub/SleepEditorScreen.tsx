@@ -3,7 +3,7 @@ import { GlassSlider } from '../../components/shared/GlassSlider';
 import { TimePickerControl } from '../../components/shared/TimePickerControl';
 import type { NeuroPaceStore } from '../../state/useNeuroPaceStore';
 import { sanitizeUiText } from '../../utils/plainCopy';
-import { dayTag, formatClock, formatDayClock, getDayIndex } from '../../utils/timeFormat';
+import { formatClock, formatTimeSpan } from '../../utils/timeFormat';
 
 interface SleepEditorScreenProps {
   store: NeuroPaceStore;
@@ -33,29 +33,29 @@ export function SleepEditorScreen({ store }: SleepEditorScreenProps) {
 
       <div className="space-y-3.5">
         {input.sleepBlocks.map((sb, idx) => {
-          const dayBase = Math.floor(sb.start / 24) * 24;
-          const localStart = Number((sb.start - dayBase).toFixed(2));
+          const nightBase = idx <= 1 ? 0 : (idx - 1) * 24;
+          const relativeStart = Number((sb.start - nightBase).toFixed(2));
           const duration = Number(Math.max(4, Math.min(11, sb.end - sb.start)).toFixed(2));
           const minStart = idx === 0 ? 0 : 19;
           const maxStart = idx === 0 ? 5 : 27;
+          const titleLabel =
+            idx === 0 ? '昨晚 / 今晨睡眠' : idx === 1 ? '今天晚上计划' : '明天晚上计划';
 
           return (
             <section key={sb.id} className="np-glass-card space-y-4 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-[14px] font-bold text-[#161615]">
-                    {idx === 0 ? '昨晚睡眠记录' : `${dayTag(getDayIndex(sb.start))}晚上计划`}
-                  </h3>
-                  <p className="text-[11px] text-[#6E6C66]">点击时间可呼出系统选时器，时长支持点击数值输入</p>
+                  <h3 className="text-[14px] font-bold text-[#161615]">{titleLabel}</h3>
+                  <p className="text-[11px] text-[#6E6C66]">点击时间可直接选择几点睡，滑动下方条调整时长</p>
                 </div>
                 <span className="rounded-full bg-[#254EDB]/10 px-3 py-1 text-[11px] font-semibold text-[#254EDB] tabular-nums">
-                  {formatDayClock(sb.start)} – {formatClock(sb.end)} ({duration.toFixed(1)}h)
+                  {formatTimeSpan(sb.start, sb.end)} ({duration.toFixed(1)} 小时)
                 </span>
               </div>
 
               <TimePickerControl
                 label="几点睡"
-                value={Math.max(minStart, Math.min(maxStart, localStart))}
+                value={Math.max(minStart, Math.min(maxStart, relativeStart))}
                 min={minStart}
                 max={maxStart}
                 stepMin={15}
@@ -73,11 +73,16 @@ export function SleepEditorScreen({ store }: SleepEditorScreenProps) {
                         { label: '22:30', hour24: 22.5 },
                         { label: '23:00', hour24: 23 },
                         { label: '23:30', hour24: 23.5 },
-                        { label: '00:30', hour24: 0.5 },
+                        { label: '次日 00:30', hour24: 24.5 },
                       ]
                 }
-                onChange={(nextLocal) => {
-                  const nextStart = dayBase + nextLocal;
+                onChange={(nextRelative) => {
+                  const normalizedRelative =
+                    idx > 0 && nextRelative < 12 ? nextRelative + 24 : nextRelative;
+                  const nextStart = Math.max(
+                    0,
+                    nightBase + Math.max(minStart, Math.min(maxStart, normalizedRelative))
+                  );
                   store.updateSleepBlockRange(sb.id, nextStart, nextStart + duration);
                 }}
               />

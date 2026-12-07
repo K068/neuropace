@@ -48,24 +48,139 @@ function loadOnboardingCompleted(): boolean {
   }
 }
 
+function parseIsoDateUtcMs(iso: string): number | null {
+  const parts = iso.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return null;
+  return Date.UTC(parts[0], parts[1] - 1, parts[2]);
+}
+
+function diffIsoDays(fromIso: string, toIso: string): number {
+  const a = parseIsoDateUtcMs(fromIso);
+  const b = parseIsoDateUtcMs(toIso);
+  if (a === null || b === null) return 0;
+  return Math.round((b - a) / 86_400_000);
+}
+
+function normalizeFreshDefaultTasks(tasks: ScheduleTaskItem[], nowHour: number): ScheduleTaskItem[] {
+  return tasks.map((t) => {
+    const cleanTitle = t.title.replace(/（锁定）/g, '');
+    if (t.start_time !== undefined && t.start_time < nowHour - 0.25) {
+      const shiftedStart = Number(Math.min(70, t.start_time + 24).toFixed(2));
+      const shiftedDeadline =
+        t.deadline_hour !== undefined
+          ? Number(Math.min(72, t.deadline_hour + 24).toFixed(2))
+          : undefined;
+      return {
+        ...t,
+        title: cleanTitle,
+        start_time: shiftedStart,
+        deadline_hour: shiftedDeadline,
+      };
+    }
+    return { ...t, title: cleanTitle };
+  });
+}
+
+function shiftSandboxAcrossDayBoundary(
+  sandbox: SandboxInputContract,
+  deltaDays: number,
+  nextIso: string,
+  nextHour: number
+): SandboxInputContract {
+  if (deltaDays === 0) {
+    return {
+      ...sandbox,
+      anchorDateIso: nextIso,
+      nowHour: nextHour,
+    };
+  }
+  const shiftH = deltaDays * 24;
+  const shiftedTasks = sandbox.tasks
+    .map((t) => {
+      const cleanTitle = t.title.replace(/（锁定）/g, '');
+      const st = t.start_time !== undefined ? Number((t.start_time - shiftH).toFixed(2)) : undefined;
+      const dl =
+        t.deadline_hour !== undefined ? Number((t.deadline_hour - shiftH).toFixed(2)) : undefined;
+      const isDefaultDemo = t.id.startsWith('t-fixed-') || t.id.startsWith('t-flex-');
+      if (isDefaultDemo && st !== undefined && st < nextHour - 0.25) {
+        return {
+          ...t,
+          title: cleanTitle,
+          start_time: Number(Math.min(70, st + 24).toFixed(2)),
+          deadline_hour: dl !== undefined ? Number(Math.min(72, dl + 24).toFixed(2)) : undefined,
+        };
+      }
+      return {
+        ...t,
+        title: cleanTitle,
+        start_time: st,
+        deadline_hour: dl,
+      };
+    })
+    .filter((t) => {
+      if (t.start_time === undefined) return true;
+      return t.start_time + t.duration_min / 60 > 0;
+    });
+
+  const shiftedNaps = sandbox.naps
+    .map((n) => ({
+      ...n,
+      start_hour: Number((n.start_hour - shiftH).toFixed(2)),
+    }))
+    .filter((n) => n.start_hour + n.duration_min / 60 > 0);
+
+  const shiftedDrinks = sandbox.stimulantPlugin.drinks
+    .map((d) => ({
+      ...d,
+      time_hour: Number((d.time_hour - shiftH).toFixed(2)),
+    }))
+    .filter((d) => d.time_hour > -12);
+
+  return {
+    ...sandbox,
+    anchorDateIso: nextIso,
+    nowHour: nextHour,
+    tasks: shiftedTasks,
+    naps: shiftedNaps,
+    stimulantPlugin: {
+      ...sandbox.stimulantPlugin,
+      drinks: shiftedDrinks,
+    },
+  };
+}
+
 function loadInitialSandbox(): SandboxInputContract {
   const now = new Date();
   const todayIso = getLocalDateIso(now);
   const liveHour = getLocalHourDecimal(now);
-  const fallback = createUniversalDefaultSandbox(todayIso, liveHour);
+  const rawFallback = createUniversalDefaultSandbox(todayIso, liveHour);
+  const fallback: SandboxInputContract = {
+    ...rawFallback,
+    tasks: normalizeFreshDefaultTasks(rawFallback.tasks, liveHour),
+  };
   if (typeof window === 'undefined') return fallback;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return fallback;
     const parsed = parseUserBackup(raw);
     if (!parsed || !parsed.lastSandboxInput) return fallback;
-    return {
+    const savedInput: SandboxInputContract = {
       ...parsed.lastSandboxInput,
-      anchorDateIso: todayIso,
-      nowHour: liveHour,
       memoryStore: parsed.memoryStore,
       stimulantPlugin: parsed.lastSandboxInput.stimulantPlugin ?? { enabled: false, drinks: [] },
     };
+    const deltaDays = diffIsoDays(parsed.lastSandboxInput.anchorDateIso, todayIso);
+    if (deltaDays >= 3 || deltaDays < 0) {
+      return {
+        ...fallback,
+        memoryStore: parsed.memoryStore,
+        stimulantPlugin: {
+          enabled: savedInput.stimulantPlugin.enabled,
+          drinks: [],
+        },
+      };
+    }
+    return shiftSandboxAcrossDayBoundary(savedInput, deltaDays, todayIso, liveHour);
   } catch {
     return fallback;
   }
@@ -99,6 +214,12 @@ export function useNeuroPaceStore() {
         const nextHour = getLocalHourDecimal(now);
         setInput((prev) => {
           if (prev.anchorDateIso === nextIso && prev.nowHour === nextHour) return prev;
+          if (prev.anchorDateIso !== nextIso) {
+            const deltaDays = diffIsoDays(prev.anchorDateIso, nextIso);
+            if (deltaDays > 0 && deltaDays < 3) {
+              return shiftSandboxAcrossDayBoundary(prev, deltaDays, nextIso, nextHour);
+            }
+          }
           return {
             ...prev,
             anchorDateIso: nextIso,
@@ -147,13 +268,23 @@ export function useNeuroPaceStore() {
 
   const syncToNow = useCallback(() => {
     const now = new Date();
+    const nextIso = getLocalDateIso(now);
+    const nextHour = getLocalHourDecimal(now);
     setSystemClock(now);
     setIsLiveTime(true);
-    setInput((prev) => ({
-      ...prev,
-      anchorDateIso: getLocalDateIso(now),
-      nowHour: getLocalHourDecimal(now),
-    }));
+    setInput((prev) => {
+      if (prev.anchorDateIso !== nextIso) {
+        const deltaDays = diffIsoDays(prev.anchorDateIso, nextIso);
+        if (deltaDays > 0 && deltaDays < 3) {
+          return shiftSandboxAcrossDayBoundary(prev, deltaDays, nextIso, nextHour);
+        }
+      }
+      return {
+        ...prev,
+        anchorDateIso: nextIso,
+        nowHour: nextHour,
+      };
+    });
   }, []);
 
   const updateSleepBlock = useCallback(
@@ -412,7 +543,7 @@ export function useNeuroPaceStore() {
         input.memoryStore.uncertainty,
         input.sleepBlocks,
         mods,
-        '15s微版PVT',
+        '15秒反应测试',
         [],
         subjectiveKss
       );
@@ -437,7 +568,7 @@ export function useNeuroPaceStore() {
         nextParams: pvtRes.params,
         nextUncertainty: pvtRes.uncertainty,
         source: 'pvt',
-        summary: `15s PVT (${pvtRes.pvtSummary.meanRtMs}ms${pvtRes.blindSpot.isBlindSpot ? ' · 盲区上修' : ''})`,
+        summary: `反应力测试 (${pvtRes.pvtSummary.meanRtMs}毫秒${pvtRes.blindSpot.isBlindSpot ? ' · 已校准隐性疲劳' : ''})`,
         daysElapsed: 1,
         observationsAdded: 1,
         bandHalfWidth: afterBand,
@@ -629,10 +760,13 @@ export function useNeuroPaceStore() {
 
   const resetSandbox = useCallback(() => {
     const now = new Date();
-    const fresh = createUniversalDefaultSandbox(
-      getLocalDateIso(now),
-      getLocalHourDecimal(now)
-    );
+    const todayIso = getLocalDateIso(now);
+    const liveHour = getLocalHourDecimal(now);
+    const rawFresh = createUniversalDefaultSandbox(todayIso, liveHour);
+    const fresh: SandboxInputContract = {
+      ...rawFresh,
+      tasks: normalizeFreshDefaultTasks(rawFresh.tasks, liveHour),
+    };
     setSystemClock(now);
     setIsLiveTime(true);
     setInput(fresh);

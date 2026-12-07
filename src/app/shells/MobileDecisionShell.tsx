@@ -83,7 +83,10 @@ export function MobileDecisionShell({ store, router }: MobileDecisionShellProps)
       </header>
 
       {/* 可滚动主屏幕内容区（留足底部距离，让卡片从悬浮毛玻璃底栏下方穿过产生模糊透视） */}
-      <main key={router.activeTab} className="screen-tab-in relative z-10 flex-1 overflow-y-auto pb-24">
+      <main
+        key={router.activeTab}
+        className="screen-tab-in relative z-10 flex-1 overflow-y-auto pb-[calc(6.5rem+var(--np-safe-bottom,env(safe-area-inset-bottom,0px)))]"
+      >
         {router.activeTab === 'today' && (
           <TodayScreen variant="mobile" store={store} router={router} />
         )}
@@ -92,18 +95,18 @@ export function MobileDecisionShell({ store, router }: MobileDecisionShellProps)
         {router.activeTab === 'profile' && <ProfileScreen store={store} router={router} />}
       </main>
 
-      {/* Apple 风格悬浮液态毛玻璃 Dock + 立体滑动胶囊 */}
+      {/* 悬浮毛玻璃导航栏 + 滑动指示器 */}
       <nav
         aria-label="主导航栏"
-        className="np-apple-dock absolute right-3 bottom-3 left-3 z-30 rounded-[28px] p-1.5 pb-[calc(0.375rem+var(--np-safe-bottom,env(safe-area-inset-bottom,0px)))]"
+        className="np-apple-dock absolute right-[calc(0.75rem+env(safe-area-inset-right,0px))] bottom-[calc(0.75rem+var(--np-safe-bottom,env(safe-area-inset-bottom,0px)))] left-[calc(0.75rem+env(safe-area-inset-left,0px))] z-30 box-border overflow-hidden rounded-[28px] p-1.5"
       >
-        <div className="relative grid grid-cols-4">
+        <div className="relative grid grid-cols-4 overflow-hidden rounded-[22px]">
           {/* 滑动立体白瓷胶囊指示器 */}
           <div
             aria-hidden="true"
-            className="np-apple-dock-pill pointer-events-none absolute np-inset-y-0 inset-y-0 left-0 w-1/4 rounded-[22px]"
+            className="np-apple-dock-pill pointer-events-none absolute inset-y-0 left-0 box-border w-1/4 rounded-[22px]"
             style={{
-              transform: `translateX(${activeIndex * 100}%)`,
+              transform: `translate3d(${activeIndex * 100}%, 0, 0)`,
               transition: 'transform 340ms cubic-bezier(0.32, 0.72, 0, 1)',
             }}
           />

@@ -228,13 +228,13 @@ export async function callOptionalVisionExtractor(
         mg: typeof parsed.mg === 'number' ? Math.max(0, Math.min(400, parsed.mg)) : 110,
         timeHour:
           typeof parsed.timeHour === 'number' ? Math.max(6, Math.min(23.5, parsed.timeHour)) : 15.5,
-        note: typeof parsed.note === 'string' ? parsed.note : 'VLM 视觉结构化提取',
+        note: typeof parsed.note === 'string' ? parsed.note : '图片识别',
       };
     }
     if (mode === 'timetable' && Array.isArray(parsed.items)) {
       return {
         kind: 'timetable',
-        summary: typeof parsed.summary === 'string' ? parsed.summary : 'VLM 课表提取完成',
+        summary: typeof parsed.summary === 'string' ? parsed.summary : '课表识别完成',
         items: parsed.items
           .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
           .slice(0, 8)

@@ -36,14 +36,16 @@ export function formatAnchorDayLabel(anchorDateIso: string, dayIndex: 0 | 1 | 2)
 }
 
 export function formatClock(hour: number): string {
-  const norm = ((hour % 24) + 24) % 24;
-  const hh = Math.floor(norm);
-  const mm = Math.round((norm - hh) * 60) % 60;
+  const totalMin = Math.round(hour * 60);
+  const normMin = ((totalMin % 1440) + 1440) % 1440;
+  const hh = Math.floor(normMin / 60);
+  const mm = normMin % 60;
   return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
 }
 
 export function getDayIndex(hour: number): 0 | 1 | 2 {
-  const d = Math.floor(Math.max(0, Math.min(71.99, hour)) / 24);
+  const totalMin = Math.round(Math.max(0, Math.min(71.99, hour)) * 60);
+  const d = Math.floor(totalMin / 1440);
   return (d === 0 ? 0 : d === 1 ? 1 : 2) as 0 | 1 | 2;
 }
 
@@ -56,6 +58,13 @@ export function dayTag(dayIndex: 0 | 1 | 2): string {
 export function formatDayClock(hour: number): string {
   const idx = getDayIndex(hour);
   return `${dayTag(idx)} ${formatClock(hour)}`;
+}
+
+export function formatTimeSpan(startHour: number, endHour: number): string {
+  if (getDayIndex(startHour) === getDayIndex(endHour)) {
+    return `${formatDayClock(startHour)}–${formatClock(endHour)}`;
+  }
+  return `${formatDayClock(startHour)}–${formatDayClock(endHour)}`;
 }
 
 export function cognitiveLoadMeta(load: CognitiveLoadLevel): {

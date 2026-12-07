@@ -9,7 +9,6 @@ import type {
   ScheduleTaskItem,
   TacticalBriefingFacts,
 } from './contract';
-import { wrap24 } from './ekf';
 import { evaluateModulatorsAt } from './modulators';
 import {
   clamp,
@@ -26,9 +25,10 @@ import type {
 } from './types';
 
 function formatClock24(hour: number): string {
-  const norm = wrap24(hour);
-  const hh = Math.floor(norm);
-  const mm = Math.round((norm - hh) * 60) % 60;
+  const totalMin = Math.round(hour * 60);
+  const normMin = ((totalMin % 1440) + 1440) % 1440;
+  const hh = Math.floor(normMin / 60);
+  const mm = normMin % 60;
   return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
 }
 
@@ -255,8 +255,8 @@ export function optimizeFlexibleTasksAroundLocks(
     let bestStart: number | null = null;
     let bestScore = -Infinity;
 
-    const searchRange = (scanFrom: number) => {
-      for (let t = scanFrom; t + durH <= maxEnd + 1e-4; t += 0.5) {
+    const searchRange = (scanFrom: number, scanEnd: number) => {
+      for (let t = scanFrom; t + durH <= scanEnd + 1e-4; t += 0.5) {
         const end = t + durH;
         if (overlapsAny(t, end, blocked)) continue;
 
@@ -279,9 +279,12 @@ export function optimizeFlexibleTasksAroundLocks(
       }
     };
 
-    searchRange(minScanStart);
+    searchRange(minScanStart, maxEnd);
+    if (bestStart === null && maxEnd < 72) {
+      searchRange(minScanStart, 72);
+    }
     if (bestStart === null) {
-      searchRange(0);
+      searchRange(0, maxEnd);
     }
 
     const chosenStart = bestStart ?? task.start_time ?? minScanStart;
