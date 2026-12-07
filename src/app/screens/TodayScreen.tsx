@@ -1,17 +1,22 @@
 import {
   AlertTriangle,
+  Camera,
   ChevronRight,
   Coffee,
+  Cpu,
   FileText,
   Lock,
   Moon,
+  Siren,
   Sparkles,
+  Users,
   Zap,
 } from 'lucide-react';
 import { useMemo } from 'react';
 import { buildDeterministicTacticalBriefing } from '../../core';
 import { CircadianDial } from '../components/shared/CircadianDial';
 import { Oscilloscope72h } from '../components/shared/Oscilloscope72h';
+import { ScienceBadge } from '../components/shared/ScienceBadge';
 import type { AppRouter } from '../navigation/useAppRouter';
 import type { NeuroPaceStore } from '../state/useNeuroPaceStore';
 import { sanitizeUiText } from '../utils/plainCopy';
@@ -80,14 +85,50 @@ export function TodayScreen({ variant, store, router }: TodayScreenProps) {
               </div>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => router.switchTab('schedule')}
-            className="np-press inline-flex items-center gap-1 rounded-full bg-[#161615] px-4 py-2 text-[12px] font-semibold text-[#FAF9F6]"
-          >
-            整理我的日程
-            <ChevronRight className="h-3.5 w-3.5" />
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <ScienceBadge refKey="borbely" compact />
+            <ScienceBadge refKey="ekf_s1" compact />
+            <button
+              type="button"
+              onClick={() => router.switchTab('schedule')}
+              className="np-press inline-flex items-center gap-1 rounded-full bg-[#161615] px-4 py-2 text-[12px] font-semibold text-[#FAF9F6]"
+            >
+              整理我的日程
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* AI 战术决策舱 5 大金奖快捷入口 */}
+        <div className="np-stagger-1 grid grid-cols-5 gap-2.5">
+          {[
+            { kind: 'pvt-lab' as const, icon: Zap, color: '#FF4D00', title: '15s 疲劳听诊', sub: 'PVT 盲区抓包' },
+            { kind: 'icu-rescue' as const, icon: Siren, color: '#FF4D00', title: '熬夜破防 ICU', sub: '平行宇宙止损' },
+            { kind: 'vlm-scanner' as const, icon: Camera, color: '#254EDB', title: '拍茶咖/课表', sub: '识隐形咖啡因' },
+            { kind: 'ai-tactical' as const, icon: Cpu, color: '#161615', title: 'AI 三明治排雷', sub: '5步零幻觉推演' },
+            { kind: 'team-resonance' as const, icon: Users, color: '#1F7A5C', title: '赛队脑力共振', sub: '黄金共创合盘' },
+          ].map((entry) => {
+            const Icon = entry.icon;
+            return (
+              <button
+                key={entry.kind}
+                type="button"
+                onClick={() => router.push({ kind: entry.kind })}
+                className="np-card-interactive np-glass-card flex items-center gap-2.5 p-3 text-left"
+              >
+                <span
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-black/[0.05]"
+                  style={{ color: entry.color }}
+                >
+                  <Icon className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="truncate text-[12px] font-bold text-[#161615]">{entry.title}</div>
+                  <div className="truncate text-[10px] text-[#6E6C66]">{entry.sub}</div>
+                </div>
+              </button>
+            );
+          })}
         </div>
 
         <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[62fr_38fr]">
@@ -283,6 +324,74 @@ export function TodayScreen({ variant, store, router }: TodayScreenProps) {
             <ChevronRight className="h-3.5 w-3.5" />
           </button>
         </div>
+      </section>
+
+      {/* 手机端 AI 战术决策快捷舱 */}
+      <section className="np-stagger-2 np-glass-card space-y-2.5 p-3.5">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-1.5">
+            <span className="text-[12.5px] font-bold text-[#161615]">AI 战术决策舱</span>
+            <ScienceBadge refKey="borbely" compact />
+          </div>
+          <ScienceBadge refKey="ekf_s1" compact />
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => router.push({ kind: 'pvt-lab' })}
+            className="np-press np-subcard flex items-center gap-2 border-[#FF4D00]/30 bg-[#FF4D00]/[0.06] p-2.5 text-left"
+          >
+            <Zap className="h-4 w-4 shrink-0 text-[#FF4D00]" />
+            <div className="min-w-0">
+              <div className="truncate text-[11.5px] font-bold text-[#161615]">15s 疲劳听诊</div>
+              <div className="truncate text-[9.5px] text-[#6E6C66]">抓包隐性盲区</div>
+            </div>
+          </button>
+          <button
+            type="button"
+            onClick={() => router.push({ kind: 'icu-rescue' })}
+            className="np-press np-subcard flex items-center gap-2 border-[#FF4D00]/25 bg-[#FF4D00]/[0.04] p-2.5 text-left"
+          >
+            <Siren className="h-4 w-4 shrink-0 text-[#FF4D00]" />
+            <div className="min-w-0">
+              <div className="truncate text-[11.5px] font-bold text-[#161615]">熬夜破防 ICU</div>
+              <div className="truncate text-[9.5px] text-[#6E6C66]">双线止损对比</div>
+            </div>
+          </button>
+          <button
+            type="button"
+            onClick={() => router.push({ kind: 'vlm-scanner' })}
+            className="np-press np-subcard flex items-center gap-2 p-2.5 text-left"
+          >
+            <Camera className="h-4 w-4 shrink-0 text-[#254EDB]" />
+            <div className="min-w-0">
+              <div className="truncate text-[11.5px] font-bold text-[#161615]">拍茶咖/课表</div>
+              <div className="truncate text-[9.5px] text-[#6E6C66]">识隐形咖啡因</div>
+            </div>
+          </button>
+          <button
+            type="button"
+            onClick={() => router.push({ kind: 'ai-tactical' })}
+            className="np-press np-subcard flex items-center gap-2 p-2.5 text-left"
+          >
+            <Cpu className="h-4 w-4 shrink-0 text-[#161615]" />
+            <div className="min-w-0">
+              <div className="truncate text-[11.5px] font-bold text-[#161615]">AI 三明治排雷</div>
+              <div className="truncate text-[9.5px] text-[#6E6C66]">零幻觉推演</div>
+            </div>
+          </button>
+        </div>
+        <button
+          type="button"
+          onClick={() => router.push({ kind: 'team-resonance' })}
+          className="np-press np-subcard flex w-full items-center justify-between px-3 py-2 text-left"
+        >
+          <span className="inline-flex items-center gap-2 text-[11.5px] font-bold text-[#161615]">
+            <Users className="h-4 w-4 text-[#1F7A5C]" />
+            赛队 / 寝室脑力共振寻优（48h 黄金共创合盘）
+          </span>
+          <ChevronRight className="h-3.5 w-3.5 text-[#8C8980]" />
+        </button>
       </section>
 
       {/* 2. 此时此刻该怎么做 */}

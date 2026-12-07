@@ -1,4 +1,4 @@
-import { CalendarSync, ChevronRight, Lock, LockOpen, Plus, Sparkles } from 'lucide-react';
+import { CalendarSync, Camera, ChevronRight, Cpu, Lock, LockOpen, Plus, Sparkles } from 'lucide-react';
 import { NaturalLanguageBar } from '../components/shared/NaturalLanguageBar';
 import type { AppRouter } from '../navigation/useAppRouter';
 import type { NeuroPaceStore } from '../state/useNeuroPaceStore';
@@ -34,6 +34,22 @@ export function ScheduleScreen({ store, router }: ScheduleScreenProps) {
           >
             <CalendarSync className="h-3.5 w-3.5 text-[#254EDB]" />
             日历课表
+          </button>
+          <button
+            type="button"
+            onClick={() => router.push({ kind: 'ai-tactical' })}
+            className="np-press inline-flex items-center gap-1.5 rounded-xl border border-black/[0.08] bg-white/80 px-3 py-1.5 text-[12px] font-medium text-[#161615]"
+          >
+            <Cpu className="h-3.5 w-3.5 text-[#161615]" />
+            AI 排雷思考链
+          </button>
+          <button
+            type="button"
+            onClick={() => router.push({ kind: 'vlm-scanner' })}
+            className="np-press inline-flex items-center gap-1.5 rounded-xl border border-black/[0.08] bg-white/80 px-3 py-1.5 text-[12px] font-medium text-[#161615]"
+          >
+            <Camera className="h-3.5 w-3.5 text-[#1F7A5C]" />
+            拍课表
           </button>
         </div>
 

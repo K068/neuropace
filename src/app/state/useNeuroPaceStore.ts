@@ -1,15 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   type BehavioralAnchorKind,
+  type BehavioralCalibrationOutput,
+  type BlindSpotAlert,
+  type CampusDrinkItem,
+  type ExportIcsOptions,
   type NapPlanItem,
+  type PvtSummary,
   type SandboxInputContract,
   type SandboxOutputContract,
   type ScheduleTaskItem,
   type StimulantDrinkItem,
+  type StimulantDrinkKind,
   type UnifiedUserBackupContract,
   applyIncrementalEpoch,
   calibrateColdStart,
   calibrateFromBehavioralAnchor,
+  calibrateWithPvt,
   computeAverageBandWidth,
   computeConfidenceBand,
   createUniversalDefaultSandbox,
@@ -18,6 +25,7 @@ import {
   parseIcsToLockedTasks,
   parseScheduleFromNaturalLanguage,
   parseUserBackup,
+  sandboxToModulators,
   serializeUserBackup,
 } from '../../core';
 import type { OnboardingCalibrationPayload } from '../onboarding/adaptiveQuestionnaire';
@@ -296,6 +304,34 @@ export function useNeuroPaceStore() {
     }));
   }, []);
 
+  const addCampusDrink = useCallback((drink: CampusDrinkItem, timeHour: number) => {
+    const mappedKind: StimulantDrinkKind =
+      drink.category === 'tea'
+        ? 'strong_tea'
+        : drink.category === 'milk_tea'
+          ? 'milk_tea'
+          : drink.category === 'energy'
+            ? 'energy'
+            : 'coffee';
+    const id = `stim-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setInput((prev) => ({
+      ...prev,
+      stimulantPlugin: {
+        enabled: true,
+        drinks: [
+          ...prev.stimulantPlugin.drinks,
+          {
+            id,
+            time_hour: Number(Math.max(0, Math.min(71.5, timeHour)).toFixed(2)),
+            kind: mappedKind,
+            mg: drink.mg,
+            label: `${drink.brand}·${drink.name}`,
+          },
+        ],
+      },
+    }));
+  }, []);
+
   const removeStimulantDrink = useCallback((drinkId: string) => {
     setInput((prev) => ({
       ...prev,
@@ -339,6 +375,104 @@ export function useNeuroPaceStore() {
     [input, isLiveTime]
   );
 
+  const recordPvtCalibration = useCallback(
+    (
+      rtMsList: number[],
+      subjectiveKss: number,
+      behavioralAnchor?: BehavioralAnchorKind | null
+    ): {
+      beforeBand: number;
+      afterBand: number;
+      beforeMaturity: number;
+      afterMaturity: number;
+      pvtSummary: PvtSummary;
+      blindSpot: BlindSpotAlert;
+      anchorResult: BehavioralCalibrationOutput | null;
+    } => {
+      const eventHour = isLiveTime ? getLocalHourDecimal() : input.nowHour;
+      const mods = sandboxToModulators(input);
+      const beforeBandObj = computeConfidenceBand(
+        input.memoryStore.params,
+        input.memoryStore.uncertainty,
+        input.sleepBlocks,
+        mods,
+        [],
+        72,
+        0.5
+      );
+      const beforeBand = Number(
+        (computeAverageBandWidth(beforeBandObj.low, beforeBandObj.high) / 2).toFixed(1)
+      );
+      const beforeMaturity = input.memoryStore.maturityScore;
+
+      const pvtRes = calibrateWithPvt(
+        eventHour,
+        rtMsList,
+        input.memoryStore.params,
+        input.memoryStore.uncertainty,
+        input.sleepBlocks,
+        mods,
+        '15s微版PVT',
+        [],
+        subjectiveKss
+      );
+
+      const afterBandObj = computeConfidenceBand(
+        pvtRes.params,
+        pvtRes.uncertainty,
+        input.sleepBlocks,
+        mods,
+        [],
+        72,
+        0.5
+      );
+      let afterBand = Number(
+        Math.min(
+          beforeBand,
+          Math.max(2.0, computeAverageBandWidth(afterBandObj.low, afterBandObj.high) / 2)
+        ).toFixed(1)
+      );
+
+      let nextStore = applyIncrementalEpoch(input.memoryStore, {
+        nextParams: pvtRes.params,
+        nextUncertainty: pvtRes.uncertainty,
+        source: 'pvt',
+        summary: `15s PVT (${pvtRes.pvtSummary.meanRtMs}ms${pvtRes.blindSpot.isBlindSpot ? ' · 盲区上修' : ''})`,
+        daysElapsed: 1,
+        observationsAdded: 1,
+        bandHalfWidth: afterBand,
+      });
+
+      let anchorResult: BehavioralCalibrationOutput | null = null;
+      if (behavioralAnchor) {
+        const draftInput: SandboxInputContract = { ...input, memoryStore: nextStore };
+        anchorResult = calibrateFromBehavioralAnchor(
+          { kind: behavioralAnchor, hour: eventHour },
+          nextStore,
+          draftInput
+        );
+        nextStore = anchorResult.store;
+        afterBand = Number(Math.max(2.0, afterBand * 0.92).toFixed(1));
+      }
+
+      setInput((prev) => ({
+        ...prev,
+        memoryStore: nextStore,
+      }));
+
+      return {
+        beforeBand,
+        afterBand,
+        beforeMaturity,
+        afterMaturity: nextStore.maturityScore,
+        pvtSummary: pvtRes.pvtSummary,
+        blindSpot: pvtRes.blindSpot,
+        anchorResult,
+      };
+    },
+    [input, isLiveTime]
+  );
+
   const parseNaturalLanguage = useCallback(
     async (text: string) => {
       return parseScheduleFromNaturalLanguage(text, input.anchorDateIso, input.nowHour);
@@ -363,12 +497,35 @@ export function useNeuroPaceStore() {
     [input.anchorDateIso]
   );
 
-  const exportIcsText = useCallback(() => {
-    return exportPlacementsToIcs(output.placements, output.napPatches, input.anchorDateIso, {
-      includeFixedTasks: true,
-      includeNaps: true,
-    });
-  }, [output.placements, output.napPatches, input.anchorDateIso]);
+  const exportIcsText = useCallback(
+    (options?: ExportIcsOptions) => {
+      return exportPlacementsToIcs(output.placements, output.napPatches, input.anchorDateIso, {
+        includeFixedTasks: true,
+        includeNaps: true,
+        includeAlarms: true,
+        caffeineCutoffHour:
+          options?.caffeineCutoffHour !== undefined
+            ? options.caffeineCutoffHour
+            : output.stimulantCutoffHour,
+        tonightBedtimeHour:
+          options?.tonightBedtimeHour !== undefined
+            ? options.tonightBedtimeHour
+            : output.tonightBedtimeDeadline.latestBedHour,
+        bedtimeTargetSummary: output.briefingFacts.targetTaskSummary,
+        halfLifeHours: input.memoryStore.params.halfLife,
+        ...options,
+      });
+    },
+    [
+      output.placements,
+      output.napPatches,
+      output.stimulantCutoffHour,
+      output.tonightBedtimeDeadline.latestBedHour,
+      output.briefingFacts.targetTaskSummary,
+      input.anchorDateIso,
+      input.memoryStore.params.halfLife,
+    ]
+  );
 
   const exportBackupJson = useCallback(() => {
     const { memoryStore, ...rest } = input;
@@ -507,8 +664,10 @@ export function useNeuroPaceStore() {
     removeNap,
     toggleStimulantPlugin,
     addStimulantDrink,
+    addCampusDrink,
     removeStimulantDrink,
     recordBehavioralAnchor,
+    recordPvtCalibration,
     parseNaturalLanguage,
     importIcsText,
     exportIcsText,

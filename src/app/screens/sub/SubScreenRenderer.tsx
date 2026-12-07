@@ -5,16 +5,21 @@ import {
   getSubScreenTitle,
 } from '../../navigation/useAppRouter';
 import type { NeuroPaceStore } from '../../state/useNeuroPaceStore';
+import { AiTacticalScreen } from './AiTacticalScreen';
 import { BackupScreen } from './BackupScreen';
 import { BriefingScreen } from './BriefingScreen';
 import { IcsSyncScreen } from './IcsSyncScreen';
+import { IcuRescueScreen } from './IcuRescueScreen';
 import { NapEditorScreen } from './NapEditorScreen';
 import { OscilloscopeScreen } from './OscilloscopeScreen';
+import { PvtLabScreen } from './PvtLabScreen';
 import { SleepEditorScreen } from './SleepEditorScreen';
 import { StimulantPluginScreen } from './StimulantPluginScreen';
 import { SubScreenHeader } from './SubScreenHeader';
 import { TaskCreateScreen } from './TaskCreateScreen';
 import { TaskDetailScreen } from './TaskDetailScreen';
+import { TeamResonanceScreen } from './TeamResonanceScreen';
+import { VlmScannerScreen } from './VlmScannerScreen';
 
 interface SubScreenRendererProps {
   route: SubScreenRoute;
@@ -60,10 +65,17 @@ export function SubScreenRenderer({
             />
           )}
           {route.kind === 'briefing' && <BriefingScreen store={store} />}
-          {route.kind === 'stimulant-plugin' && <StimulantPluginScreen store={store} />}
+          {route.kind === 'stimulant-plugin' && (
+            <StimulantPluginScreen store={store} router={router} />
+          )}
           {route.kind === 'sleep-editor' && <SleepEditorScreen store={store} />}
           {route.kind === 'ics-sync' && <IcsSyncScreen store={store} />}
           {route.kind === 'backup' && <BackupScreen store={store} />}
+          {route.kind === 'ai-tactical' && <AiTacticalScreen store={store} />}
+          {route.kind === 'vlm-scanner' && <VlmScannerScreen store={store} />}
+          {route.kind === 'pvt-lab' && <PvtLabScreen store={store} />}
+          {route.kind === 'icu-rescue' && <IcuRescueScreen store={store} />}
+          {route.kind === 'team-resonance' && <TeamResonanceScreen store={store} />}
         </div>
       </div>
     </div>

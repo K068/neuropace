@@ -1,12 +1,17 @@
 import {
   CalendarSync,
+  Camera,
   ChevronRight,
   Coffee,
+  Cpu,
   Database,
   FileText,
   Moon,
+  Siren,
   Sparkles,
   User,
+  Users,
+  Zap,
 } from 'lucide-react';
 import type { AppRouter } from '../navigation/useAppRouter';
 import type { NeuroPaceStore } from '../state/useNeuroPaceStore';
@@ -23,6 +28,51 @@ export function ProfileScreen({ store, router }: ProfileScreenProps) {
   const sleepDur = firstSleep ? firstSleep.end - firstSleep.start : 7.5;
 
   const menuRows = [
+    {
+      key: 'pvt-lab',
+      icon: Zap,
+      iconColor: '#FF4D00',
+      title: '15 秒微版 PVT 疲劳盲区听诊',
+      sub: '毫秒级反应时实测 + 可选端侧眼部感知 + EKF 误差带收敛',
+      badge: '展位王牌',
+      onClick: () => router.push({ kind: 'pvt-lab' }),
+    },
+    {
+      key: 'icu-rescue',
+      icon: Siren,
+      iconColor: '#FF4D00',
+      title: '凌晨熬夜破防 ICU 急救',
+      sub: '平行宇宙双线对比：盲目硬扛 vs 晨光/分次咖啡/20m泄压',
+      badge: '熬夜止损',
+      onClick: () => router.push({ kind: 'icu-rescue' }),
+    },
+    {
+      key: 'team-resonance',
+      icon: Users,
+      iconColor: '#1F7A5C',
+      title: '赛队 / 寝室脑力共振合盘',
+      sub: '零隐私 NP1 短码寻优，找全员无课且算力≥70%黄金窗口',
+      badge: '团队合盘',
+      onClick: () => router.push({ kind: 'team-resonance' }),
+    },
+    {
+      key: 'vlm-scanner',
+      icon: Camera,
+      iconColor: '#254EDB',
+      title: '拍茶咖识隐形咖啡因 / 拍课表',
+      sub: '霸王茶姬/瑞幸/教务课表截图结构化识别',
+      badge: '多模态',
+      onClick: () => router.push({ kind: 'vlm-scanner' }),
+    },
+    {
+      key: 'ai-tactical',
+      icon: Cpu,
+      iconColor: '#161615',
+      title: 'AI 三明治战术指令舱',
+      sub: '5步透明思考链 + 零幻觉红线校验',
+      badge: '三明治',
+      onClick: () => router.push({ kind: 'ai-tactical' }),
+    },
     {
       key: 're-onboard',
       icon: Sparkles,

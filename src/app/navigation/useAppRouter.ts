@@ -12,7 +12,12 @@ export type SubScreenRoute =
   | { kind: 'stimulant-plugin' }
   | { kind: 'sleep-editor' }
   | { kind: 'ics-sync' }
-  | { kind: 'backup' };
+  | { kind: 'backup' }
+  | { kind: 'ai-tactical' }
+  | { kind: 'vlm-scanner' }
+  | { kind: 'pvt-lab' }
+  | { kind: 'icu-rescue' }
+  | { kind: 'team-resonance' };
 
 export const PRIMARY_TABS: Array<{
   id: PrimaryTab;
@@ -50,6 +55,16 @@ export function getSubScreenTitle(route: SubScreenRoute): string {
       return '日历课表导入导出';
     case 'backup':
       return '数据备份与重置';
+    case 'ai-tactical':
+      return 'AI 三明治战术排雷';
+    case 'vlm-scanner':
+      return '拍茶咖与课表识别';
+    case 'pvt-lab':
+      return '15 秒疲劳盲区听诊';
+    case 'icu-rescue':
+      return '熬夜破防 ICU 急救';
+    case 'team-resonance':
+      return '赛队脑力共振合盘';
   }
 }
 

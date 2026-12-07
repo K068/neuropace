@@ -273,10 +273,70 @@ export function parseIcsToLockedTasks(
 export interface ExportIcsOptions {
   includeFixedTasks?: boolean;
   includeNaps?: boolean;
+  includeAlarms?: boolean;
+  alarmLeadMinutes?: number;
+  caffeineCutoffHour?: number | null;
+  tonightBedtimeHour?: number | null;
+  bedtimeTargetSummary?: string;
+  halfLifeHours?: number;
+}
+
+function buildValarmLines(leadMinutes: number, description: string): string[] {
+  const safeMins = Math.max(1, Math.round(leadMinutes));
+  return [
+    'BEGIN:VALARM',
+    'ACTION:DISPLAY',
+    `TRIGGER:-PT${safeMins}M`,
+    `DESCRIPTION:${escapeIcsText(description)}`,
+    'END:VALARM',
+  ];
+}
+
+function formatClockOnly(hour: number): string {
+  const norm = ((hour % 24) + 24) % 24;
+  const hh = Math.floor(norm);
+  const mm = Math.round((norm - hh) * 60) % 60;
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
 }
 
 /**
- * 将引擎优化后的弹性任务与 20m 小睡补丁导出为标准 .ics 文件，一键塞回系统/飞书/苹果日历
+ * 华中科技大学理工科典型周课表示例（RFC 5545 标准 .ics，支持一键导入实测）
+ */
+export const HUST_SAMPLE_ICS = [
+  'BEGIN:VCALENDAR',
+  'VERSION:2.0',
+  'PRODID:-//HUST//Academic Timetable//CN',
+  'BEGIN:VEVENT',
+  'UID:hust-calc-0800@hust.edu.cn',
+  'DTSTART:20261205T080000',
+  'DTEND:20261205T094000',
+  'RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,WE,FR,SA',
+  'SUMMARY:早八高等数学 (东九楼 A302)',
+  'END:VEVENT',
+  'BEGIN:VEVENT',
+  'UID:hust-physics-lab@hust.edu.cn',
+  'DTSTART:20261205T140000',
+  'DTEND:20261205T163000',
+  'SUMMARY:大学物理实验 (物理实验中心)',
+  'END:VEVENT',
+  'BEGIN:VEVENT',
+  'UID:hust-c-prog@hust.edu.cn',
+  'DTSTART:20261206T080000',
+  'DTEND:20261206T094000',
+  'SUMMARY:C语言程序设计上机测验',
+  'END:VEVENT',
+  'BEGIN:VEVENT',
+  'UID:hust-cad@hust.edu.cn',
+  'DTSTART:20261206T143000',
+  'DTEND:20261206T161000',
+  'SUMMARY:工程制图与CAD设计',
+  'END:VEVENT',
+  'END:VCALENDAR',
+  '',
+].join('\r\n');
+
+/**
+ * 将引擎优化后的弹性任务、20m 小睡补丁与生理防线（禁咖红线/入睡红线 + VALARM 提醒）导出为标准 .ics 文件
  */
 export function exportPlacementsToIcs(
   placements: ScheduledTaskPlacement[],
@@ -286,6 +346,8 @@ export function exportPlacementsToIcs(
 ): string {
   const includeFixed = options.includeFixedTasks ?? false;
   const includeNaps = options.includeNaps ?? true;
+  const includeAlarms = options.includeAlarms ?? true;
+  const alarmLeadMin = options.alarmLeadMinutes ?? 10;
   const dtStamp = formatIcsLocalStamp(anchorDateIso, 0);
 
   const events: string[] = [];
@@ -299,18 +361,20 @@ export function exportPlacementsToIcs(
       `脑力负荷 ${p.cognitive_load}/3 档 | 预测均算力 ${p.avgAlertness}% | ${p.reason}`
     );
 
-    events.push(
-      [
-        'BEGIN:VEVENT',
-        `UID:neuropace-task-${p.taskId}@neuropace.local`,
-        `DTSTAMP:${dtStamp}`,
-        `DTSTART:${startStr}`,
-        `DTEND:${endStr}`,
-        `SUMMARY:${summary}`,
-        `DESCRIPTION:${desc}`,
-        'END:VEVENT',
-      ].join('\r\n')
-    );
+    const lines = [
+      'BEGIN:VEVENT',
+      `UID:neuropace-task-${p.taskId}@neuropace.local`,
+      `DTSTAMP:${dtStamp}`,
+      `DTSTART:${startStr}`,
+      `DTEND:${endStr}`,
+      `SUMMARY:${summary}`,
+      `DESCRIPTION:${desc}`,
+      ...(includeAlarms
+        ? buildValarmLines(alarmLeadMin, `即将进入「${p.title}」（预测算力 ${p.avgAlertness}%）`)
+        : []),
+      'END:VEVENT',
+    ];
+    events.push(lines.join('\r\n'));
   }
 
   if (includeNaps) {
@@ -320,19 +384,75 @@ export function exportPlacementsToIcs(
       const summary = escapeIcsText(`[NeuroPace 小睡补丁] ${nap.duration_min}分钟科学恢复`);
       const desc = escapeIcsText(nap.reason);
 
-      events.push(
-        [
-          'BEGIN:VEVENT',
-          `UID:neuropace-nap-${idx + 1}-${Math.round(nap.start_hour * 10)}@neuropace.local`,
-          `DTSTAMP:${dtStamp}`,
-          `DTSTART:${startStr}`,
-          `DTEND:${endStr}`,
-          `SUMMARY:${summary}`,
-          `DESCRIPTION:${desc}`,
-          'END:VEVENT',
-        ].join('\r\n')
-      );
+      const lines = [
+        'BEGIN:VEVENT',
+        `UID:neuropace-nap-${idx + 1}-${Math.round(nap.start_hour * 10)}@neuropace.local`,
+        `DTSTAMP:${dtStamp}`,
+        `DTSTART:${startStr}`,
+        `DTEND:${endStr}`,
+        `SUMMARY:${summary}`,
+        `DESCRIPTION:${desc}`,
+        ...(includeAlarms
+          ? buildValarmLines(5, `准备开始 ${nap.duration_min} 分钟浅睡泄压，记得定好 ${nap.duration_min}m 闹钟防睡过`)
+          : []),
+        'END:VEVENT',
+      ];
+      events.push(lines.join('\r\n'));
     });
+  }
+
+  if (options.caffeineCutoffHour !== undefined && options.caffeineCutoffHour !== null) {
+    const cutH = options.caffeineCutoffHour;
+    const startStr = formatIcsLocalStamp(anchorDateIso, cutH);
+    const endStr = formatIcsLocalStamp(anchorDateIso, cutH + 0.25);
+    const hlNote = options.halfLifeHours
+      ? `个人咖啡因半衰期 t1/2=${options.halfLifeHours.toFixed(1)}h`
+      : '个体 CYP1A2 代谢安全线';
+    const summary = escapeIcsText(`🛑 今日个人咖啡因截断红线 (${formatClockOnly(cutH)})`);
+    const desc = escapeIcsText(
+      `基于 ${hlNote} 反推：此刻后请改喝零咖啡因饮品（如冰鲜柠檬水），避免侵蚀今晚深睡。`
+    );
+
+    const lines = [
+      'BEGIN:VEVENT',
+      `UID:neuropace-caffeine-cutoff@neuropace.local`,
+      `DTSTAMP:${dtStamp}`,
+      `DTSTART:${startStr}`,
+      `DTEND:${endStr}`,
+      `SUMMARY:${summary}`,
+      `DESCRIPTION:${desc}`,
+      ...(includeAlarms
+        ? buildValarmLines(15, `15 分钟后到达今日咖啡因截断红线 (${formatClockOnly(cutH)})`)
+        : []),
+      'END:VEVENT',
+    ];
+    events.push(lines.join('\r\n'));
+  }
+
+  if (options.tonightBedtimeHour !== undefined && options.tonightBedtimeHour !== null) {
+    const bedH = options.tonightBedtimeHour;
+    const startStr = formatIcsLocalStamp(anchorDateIso, bedH);
+    const endStr = formatIcsLocalStamp(anchorDateIso, bedH + 0.25);
+    const targetNote = options.bedtimeTargetSummary || '明日早八/核心任务';
+    const summary = escapeIcsText(`🌙 保明日关键任务最晚入睡红线 (${formatClockOnly(bedH)})`);
+    const desc = escapeIcsText(
+      `为保障「${targetNote}」达标状态，请务必于此刻前熄屏入睡。`
+    );
+
+    const lines = [
+      'BEGIN:VEVENT',
+      `UID:neuropace-bedtime-deadline@neuropace.local`,
+      `DTSTAMP:${dtStamp}`,
+      `DTSTART:${startStr}`,
+      `DTEND:${endStr}`,
+      `SUMMARY:${summary}`,
+      `DESCRIPTION:${desc}`,
+      ...(includeAlarms
+        ? buildValarmLines(20, `距离最晚入睡红线 (${formatClockOnly(bedH)}) 还有 20 分钟，请准备洗漱熄屏`)
+        : []),
+      'END:VEVENT',
+    ];
+    events.push(lines.join('\r\n'));
   }
 
   return [
