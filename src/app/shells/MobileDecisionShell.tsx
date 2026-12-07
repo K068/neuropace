@@ -57,27 +57,21 @@ export function MobileDecisionShell({ store, router }: MobileDecisionShellProps)
 
       {/* 顶部透明毛玻璃栏 */}
       <header className="np-glass-bar sticky top-0 z-20 shrink-0 border-b px-4 pt-[calc(0.65rem+var(--np-safe-top,env(safe-area-inset-top,0px)))] pb-2.5">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#161615] text-[10px] font-bold text-[#FAF9F6] shadow-xs">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#161615] text-[10px] font-bold text-[#FAF9F6] shadow-xs">
               NP
             </span>
-            <span className="text-[14px] font-bold text-[#161615]">{activeMeta.mobileLabel}</span>
-            <span className="text-[11px] text-[#6E6C66]">· {activeMeta.subtitle}</span>
+            <span className="shrink-0 text-[14px] font-bold whitespace-nowrap text-[#161615]">
+              {activeMeta.mobileLabel}
+            </span>
+            <span className="truncate text-[11px] text-[#6E6C66]">· {activeMeta.subtitle}</span>
           </div>
-          {store.isLiveTime ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/75 px-2.5 py-0.5 text-[10.5px] font-semibold text-[#161615] shadow-xs tabular-nums">
+          {store.isLiveTime && (
+            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-white/75 px-2.5 py-0.5 text-[10.5px] font-semibold whitespace-nowrap text-[#161615] shadow-xs tabular-nums">
               <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
               {formatDayClock(input.nowHour)}
             </span>
-          ) : (
-            <button
-              type="button"
-              onClick={store.syncToNow}
-              className="np-press inline-flex items-center gap-1 rounded-full bg-[#254EDB] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#FAF9F6] shadow-xs tabular-nums"
-            >
-              预演 {formatDayClock(input.nowHour)} · 回到现在 ↺
-            </button>
           )}
         </div>
       </header>

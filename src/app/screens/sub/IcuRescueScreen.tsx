@@ -2,7 +2,7 @@ import { CheckCircle2, Siren } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { computeAllNighterRescueProtocol } from '../../../core';
 import type { NeuroPaceStore } from '../../state/useNeuroPaceStore';
-import { sanitizeUiText } from '../../utils/plainCopy';
+import { formatDayClock } from '../../utils/timeFormat';
 
 interface IcuRescueScreenProps {
   store: NeuroPaceStore;
@@ -40,7 +40,46 @@ export function IcuRescueScreen({ store }: IcuRescueScreenProps) {
     [input.memoryStore.params, input.memoryStore.uncertainty, lastBedHour, lastSleepHours, lockedBlocks]
   );
 
-  // SVG Dual-Curve Chart Dimensions
+  // 全部改为通俗自然的人话步骤卡片，避免暴露任何科研或算法术语
+  const plainSteps = useMemo(() => {
+    const sleepStepHour = rescue.steps[3]?.timeHour ?? 22.8;
+    const cafLabel = rescue.steps[1]?.clockLabel ?? '上午和午后少量分次';
+    return [
+      {
+        id: 'step-light',
+        timeText: formatDayClock(rescue.lightHour),
+        tag: '晒太阳',
+        title: '① 醒后先晒 45 分钟太阳',
+        detail:
+          '起床后尽快到窗边或户外接触自然光，能帮你更快清醒、少发懵，也能让今晚更容易按时犯困。',
+      },
+      {
+        id: 'step-caf',
+        timeText: `今天 ${cafLabel}`,
+        tag: '控制提神',
+        title: '② 咖啡或茶分两次少量喝',
+        detail:
+          '如果确实需要提神，每次少喝一点分成两小杯，并且下午别喝太晚，防止早上灌太猛下午犯困、晚上睡不着。',
+      },
+      {
+        id: 'step-nap',
+        timeText: formatDayClock(rescue.napHour),
+        tag: '短睡补觉',
+        title: '③ 中午定闹钟小睡 20 分钟',
+        detail:
+          '避开重要安排休息 20 分钟就好；睡太久（比如快 1 小时）醒来反而头晕发沉，还容易拖累今晚入睡。',
+      },
+      {
+        id: 'step-sleep',
+        timeText: formatDayClock(sleepStepHour),
+        tag: '早睡补觉',
+        title: '④ 今晚早点睡足 8 小时',
+        detail: `下午没有咖啡因残留影响，今晚更容易睡沉（睡眠恢复预计提升约 ${Math.max(0, rescue.deepSleepGainPct).toFixed(0)}%），明天记东西和做事会顺手很多。`,
+      },
+    ];
+  }, [rescue]);
+
+  // 精力对照图尺寸
   const W = 560;
   const H = 186;
   const P = { top: 20, right: 14, bottom: 26, left: 32 };
@@ -69,7 +108,7 @@ export function IcuRescueScreen({ store }: IcuRescueScreenProps) {
 
   return (
     <div className="space-y-3.5 p-3.5">
-      {/* Header & Controls */}
+      {/* 顶部选择昨晚睡眠状况 + 核心变化指标 */}
       <section className="np-glass-card space-y-3 border-[#FF4D00]/25 bg-[#FF4D00]/[0.04] p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -77,10 +116,8 @@ export function IcuRescueScreen({ store }: IcuRescueScreenProps) {
               <Siren className="h-4 w-4" />
             </span>
             <div>
-              <h3 className="text-[14px] font-bold text-[#161615]">
-                熬夜后怎么尽快缓过来
-              </h3>
-              <p className="text-[11px] text-[#6E6C66]">对比硬扛不睡与科学补救的精力变化</p>
+              <h3 className="text-[14px] font-bold text-[#161615]">熬夜后怎么尽快缓过来</h3>
+              <p className="text-[11px] text-[#6E6C66]">对比硬扛不睡与按建议恢复的精力变化</p>
             </div>
           </div>
         </div>
@@ -123,7 +160,6 @@ export function IcuRescueScreen({ store }: IcuRescueScreenProps) {
           </div>
         </div>
 
-        {/* 3 KPI Delta Cards */}
         <div className="grid grid-cols-3 gap-2">
           <div className="np-subcard p-2.5">
             <div className="text-[10px] text-[#6E6C66]">关键时段精力</div>
@@ -142,7 +178,7 @@ export function IcuRescueScreen({ store }: IcuRescueScreenProps) {
             <div className="text-[9.5px] text-[#78756E]">避开醒后发懵</div>
           </div>
           <div className="np-subcard p-2.5">
-            <div className="text-[10px] text-[#6E6C66]">复习记忆效果</div>
+            <div className="text-[10px] text-[#6E6C66]">明天记忆状态</div>
             <div className="mt-0.5 text-[16px] font-bold text-[#1F7A5C] tabular-nums">
               +{rescue.fsrsRetentionGainPct.toFixed(1)}%
             </div>
@@ -153,7 +189,7 @@ export function IcuRescueScreen({ store }: IcuRescueScreenProps) {
         </div>
       </section>
 
-      {/* Dual-Curve Chart */}
+      {/* 未来三天精力对比曲线 */}
       <section className="np-glass-card space-y-2 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
           <strong className="text-[13px] font-bold text-[#161615]">未来三天精力对比</strong>
@@ -237,7 +273,7 @@ export function IcuRescueScreen({ store }: IcuRescueScreenProps) {
         </svg>
       </section>
 
-      {/* 4-Step Action Cards */}
+      {/* 4 步恢复建议 */}
       <section className="np-glass-card space-y-2.5 p-4">
         <div className="flex items-center justify-between">
           <h4 className="text-[13.5px] font-bold text-[#161615]">4 步恢复建议</h4>
@@ -250,25 +286,23 @@ export function IcuRescueScreen({ store }: IcuRescueScreenProps) {
             className="np-press inline-flex items-center gap-1 rounded-full bg-[#254EDB] px-3 py-1 text-[11px] font-semibold text-white"
           >
             {napApplied ? <CheckCircle2 className="h-3.5 w-3.5" /> : null}
-            {napApplied ? '已加入 20 分钟短睡' : '+ 加入 20 分钟短睡'}
+            {napApplied ? '已加入 20 分钟短睡' : '+ 安排今天 20 分钟短睡'}
           </button>
         </div>
 
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {rescue.steps.map((st) => (
+          {plainSteps.map((st) => (
             <div key={st.id} className="np-subcard p-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[10.5px] font-bold text-[#254EDB] tabular-nums">
-                  {st.clockLabel}
+                  {st.timeText}
                 </span>
                 <span className="rounded-full bg-black/[0.06] px-2 py-0.5 text-[9.5px] font-semibold text-[#585650]">
-                  {sanitizeUiText(st.badge)}
+                  {st.tag}
                 </span>
               </div>
-              <div className="mt-1 text-[12px] font-bold text-[#161615]">{sanitizeUiText(st.title)}</div>
-              <p className="mt-0.5 text-[11px] leading-relaxed text-[#6E6C66]">
-                {sanitizeUiText(st.detail)}
-              </p>
+              <div className="mt-1 text-[12px] font-bold text-[#161615]">{st.title}</div>
+              <p className="mt-0.5 text-[11px] leading-relaxed text-[#6E6C66]">{st.detail}</p>
             </div>
           ))}
         </div>

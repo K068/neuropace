@@ -78,7 +78,7 @@ export function SubScreenRenderer({
           {route.kind === 'ics-sync' && <IcsSyncScreen store={store} />}
           {route.kind === 'backup' && <BackupScreen store={store} />}
           {route.kind === 'ai-tactical' && <AiTacticalScreen store={store} />}
-          {route.kind === 'vlm-scanner' && <VlmScannerScreen store={store} />}
+          {route.kind === 'vlm-scanner' && <VlmScannerScreen store={store} router={router} />}
           {route.kind === 'pvt-lab' && <PvtLabScreen store={store} />}
           {route.kind === 'icu-rescue' && <IcuRescueScreen store={store} />}
           {route.kind === 'team-resonance' && <TeamResonanceScreen store={store} />}

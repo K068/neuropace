@@ -160,12 +160,24 @@ export function CircadianDial({
 
   return (
     <div className="flex w-full flex-col items-center">
-      <svg
-        ref={svgRef}
-        width={size}
-        height={size}
-        viewBox="0 0 296 296"
-        aria-label="24小时全天节律表盘"
+      <div className="relative flex w-full justify-center">
+        {!isLiveTime && onResetToNow && (
+          <button
+            type="button"
+            onClick={onResetToNow}
+            aria-label="回到当前时间"
+            title={liveClockText ? `回到当前时间 (${liveClockText})` : '回到当前时间'}
+            className="np-press absolute top-0 right-0 z-10 inline-flex items-center gap-1 rounded-full bg-[#254EDB] px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap text-[#FAF9F6] shadow-xs"
+          >
+            ↺ 回到现在
+          </button>
+        )}
+        <svg
+          ref={svgRef}
+          width={size}
+          height={size}
+          viewBox="0 0 296 296"
+          aria-label="24小时全天节律表盘"
         onPointerDown={(e) => {
           if (!onScrubHour24) return;
           setDragging(true);
@@ -593,6 +605,7 @@ export function CircadianDial({
           {countdownText}
         </text>
       </svg>
+      </div>
 
       {showLegend && (
         <div className="mt-2.5 w-full space-y-2 border-t border-black/[0.06] pt-2.5">
@@ -624,22 +637,10 @@ export function CircadianDial({
             </div>
           </div>
 
-          {!isLiveTime && onResetToNow ? (
-            <div className="flex justify-center">
-              <button
-                type="button"
-                onClick={onResetToNow}
-                className="np-press inline-flex items-center gap-1 rounded-full bg-[#254EDB]/12 px-3 py-1 text-[11px] font-semibold text-[#254EDB]"
-              >
-                ↺ 回到当前时间{liveClockText ? ` (${liveClockText})` : ''}
-              </button>
-            </div>
-          ) : (
-            onScrubHour24 && (
-              <p className="text-center text-[10.5px] text-[#8C8980]">
-                可直接拖动表盘上的黑色指针，预演今天不同时刻的精力
-              </p>
-            )
+          {isLiveTime && onScrubHour24 && (
+            <p className="text-center text-[10.5px] text-[#8C8980]">
+              可直接拖动表盘上的黑色指针，预演今天不同时刻的精力
+            </p>
           )}
         </div>
       )}

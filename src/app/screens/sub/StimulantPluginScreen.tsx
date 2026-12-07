@@ -35,8 +35,9 @@ export function StimulantPluginScreen({ store, router }: StimulantPluginScreenPr
   const [toastMsg, setToastMsg] = useState('');
 
   const brands = useMemo(() => ['全部', ...getCampusDrinkBrands()], []);
-  const items = useMemo(() => searchCampusDrinks(query, brand, cat).slice(0, 14), [query, brand, cat]);
-  const bedHour = input.sleepBlocks[0] ? input.sleepBlocks[0].start % 24 || 23.5 : 23.5;
+  const items = useMemo(() => searchCampusDrinks(query, brand, cat).slice(0, 30), [query, brand, cat]);
+  const tonightSleep = input.sleepBlocks[1] ?? input.sleepBlocks[0];
+  const bedHour = tonightSleep ? tonightSleep.start % 24 || 23.5 : 23.5;
 
   return (
     <div className="space-y-3.5 p-3.5">
@@ -178,7 +179,7 @@ export function StimulantPluginScreen({ store, router }: StimulantPluginScreenPr
                     className="text-[9.5px] font-semibold"
                     style={{ color: risk.isLate ? '#FF4D00' : '#1F7A5C' }}
                   >
-                    {item.mg === 0 ? '零风险' : risk.isLate ? `折损${risk.deepSleepLossPct}%` : '安全'}
+                    {item.mg === 0 ? '不含咖啡因' : risk.isLate ? `影响睡眠约 ${risk.deepSleepLossPct}%` : '基本不影响'}
                   </div>
                 </div>
               </button>

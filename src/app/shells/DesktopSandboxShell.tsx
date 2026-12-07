@@ -153,19 +153,11 @@ export function DesktopSandboxShell({ store, router }: DesktopSandboxShellProps)
                 </h1>
                 <p className="mt-0.5 text-[12px] text-[#6E6C66]">{activeMeta.subtitle}</p>
               </div>
-              {store.isLiveTime ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/75 px-3 py-1 text-[11px] font-semibold text-[#161615] shadow-xs backdrop-blur-md tabular-nums">
+              {store.isLiveTime && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/75 px-3 py-1 text-[11px] font-semibold whitespace-nowrap text-[#161615] shadow-xs backdrop-blur-md tabular-nums">
                   <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
                   实时 · {formatDayClock(input.nowHour)}
                 </span>
-              ) : (
-                <button
-                  type="button"
-                  onClick={store.syncToNow}
-                  className="np-press inline-flex items-center gap-1 rounded-full bg-[#254EDB] px-3 py-1 text-[11px] font-semibold text-[#FAF9F6] shadow-xs tabular-nums"
-                >
-                  预演 {formatDayClock(input.nowHour)} · 回到现在 ↺
-                </button>
               )}
             </header>
 

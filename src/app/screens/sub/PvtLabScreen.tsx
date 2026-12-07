@@ -1,7 +1,6 @@
-import { Activity, AlertTriangle, Camera, CameraOff, CheckCircle2, Sparkles, Zap } from 'lucide-react';
+import { Activity, AlertTriangle, CheckCircle2, Sparkles, Zap } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BEHAVIORAL_ANCHOR_CATALOG,
   type BehavioralAnchorKind,
   type BehavioralCalibrationOutput,
   type BlindSpotAlert,
@@ -22,7 +21,34 @@ const SUBJ_LEVELS = [
   { label: '非常困', kss: 8.5 },
 ];
 
-type TrialPhase = 'idle' | 'waiting' | 'ready' | 'done';
+const RECENT_SITUATIONS: Array<{
+  kind: BehavioralAnchorKind;
+  question: string;
+  hint: string;
+}> = [
+  {
+    kind: 'sleep_onset_over_30m',
+    question: '昨晚躺下超过半小时没睡着',
+    hint: '用来判断你是作息偏晚，还是喝了咖啡/茶影响入睡',
+  },
+  {
+    kind: 'afternoon_focus_crash',
+    question: '下午曾有一阵突然很困、走神',
+    hint: '用来检查是不是最近缺觉，之后会避开这时段排难事',
+  },
+  {
+    kind: 'nap_groggy_over_20m',
+    question: '小睡醒来头昏沉沉超过 20 分钟',
+    hint: '之后会只建议 15～20 分钟短睡，避免越睡越困',
+  },
+  {
+    kind: 'nap_refreshed',
+    question: '午休小睡一会后明显精神了',
+    hint: '说明短睡对你很管用，疲惫时会更推荐小睡',
+  },
+];
+
+type TrialPhase = 'idle' | 'waiting' | 'ready' | 'false_start' | 'done';
 
 interface CommitState {
   beforeBand: number;
@@ -42,44 +68,21 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
   const { input } = store;
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [subjectiveKss, setSubjectiveKss] = useState(3.5);
-  const [selectedAnchor, setSelectedAnchor] = useState<BehavioralAnchorKind | null>(
-    'sleep_onset_over_30m'
-  );
+  const [selectedSituation, setSelectedSituation] = useState<BehavioralAnchorKind | null>(null);
 
-  // 5 次反应力测试
+  // 5 次反应力测试（含严格的防预判误判逻辑）
   const [trialPhase, setTrialPhase] = useState<TrialPhase>('idle');
   const [rtList, setRtList] = useState<number[]>([]);
-  const [falseStartHint, setFalseStartHint] = useState('');
+  const [falseStarts, setFalseStarts] = useState(0);
+  const [falseStartMsg, setFalseStartMsg] = useState('');
   const stimTimeRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // 可选本地前置镜头辅助
-  const [camEnabled, setCamEnabled] = useState(false);
-  const [camStatus, setCamStatus] = useState('默认关闭 · 不用摄像头也能准确测试');
-  const [blinkCount, setBlinkCount] = useState(0);
-  const [droopScore, setDroopScore] = useState(18);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const rafCamRef = useRef<number | null>(null);
-
   const [commitResult, setCommitResult] = useState<CommitState | null>(null);
-
-  const stopCamera = () => {
-    if (rafCamRef.current !== null) {
-      cancelAnimationFrame(rafCamRef.current);
-      rafCamRef.current = null;
-    }
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((t) => t.stop());
-      streamRef.current = null;
-    }
-    setCamEnabled(false);
-  };
 
   useEffect(() => {
     return () => {
       if (timerRef.current !== null) clearTimeout(timerRef.current);
-      stopCamera();
     };
   }, []);
 
@@ -89,8 +92,8 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
       return;
     }
     setTrialPhase('waiting');
-    setFalseStartHint('');
-    const delayMs = 1500 + Math.round(Math.random() * 1900);
+    // 1.8s–4.5s 随机等待，减少卡节奏预判
+    const delayMs = 1800 + Math.round(Math.random() * 2700);
     timerRef.current = setTimeout(() => {
       stimTimeRef.current = performance.now();
       setTrialPhase('ready');
@@ -100,8 +103,21 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
   const handleStartPvt = () => {
     if (timerRef.current !== null) clearTimeout(timerRef.current);
     setRtList([]);
+    setFalseStarts(0);
+    setFalseStartMsg('');
     setCommitResult(null);
     scheduleNextStimulus(0);
+  };
+
+  const triggerFalseStart = (reason: string) => {
+    if (timerRef.current !== null) clearTimeout(timerRef.current);
+    setFalseStarts((prev) => prev + 1);
+    setFalseStartMsg(reason);
+    setTrialPhase('false_start');
+    timerRef.current = setTimeout(() => {
+      setFalseStartMsg('');
+      scheduleNextStimulus(rtList.length);
+    }, 1100);
   };
 
   const handlePadTap = () => {
@@ -109,73 +125,23 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
       handleStartPvt();
       return;
     }
+    if (trialPhase === 'false_start' || trialPhase === 'done') {
+      return;
+    }
     if (trialPhase === 'waiting') {
-      setFalseStartHint('点太早啦！等屏幕变成橙红色后再点');
-      if (timerRef.current !== null) clearTimeout(timerRef.current);
-      scheduleNextStimulus(rtList.length);
+      triggerFalseStart('误判！还没变橙红色就点了（不算成绩，1 秒后重测这一轮）');
       return;
     }
     if (trialPhase === 'ready') {
       const rt = Math.round(performance.now() - stimTimeRef.current);
-      const next = [...rtList, Math.max(145, Math.min(1400, rt))];
+      // 人类视觉反应不可能低于 120 毫秒，视为盲点/预判
+      if (rt < 120) {
+        triggerFalseStart('误判！疑似提前预判（反应不足 120 毫秒），本轮不算数');
+        return;
+      }
+      const next = [...rtList, Math.max(120, Math.min(1400, rt))];
       setRtList(next);
       scheduleNextStimulus(next.length);
-    }
-  };
-
-  const toggleCamera = async () => {
-    if (camEnabled) {
-      stopCamera();
-      setCamStatus('已关闭镜头辅助');
-      return;
-    }
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setCamStatus('当前环境不支持摄像头，直接触控测试即可');
-      return;
-    }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: 160, height: 120, facingMode: 'user' },
-        audio: false,
-      });
-      streamRef.current = stream;
-      setCamEnabled(true);
-      setCamStatus('仅本地识别眨眼 · 画面不会上传');
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        void videoRef.current.play();
-      }
-      const canvas = document.createElement('canvas');
-      canvas.width = 48;
-      canvas.height = 36;
-      const ctx = canvas.getContext('2d');
-      let prevLuma = 0;
-      let cooldown = 0;
-      const loop = () => {
-        if (!streamRef.current || !videoRef.current || !ctx) return;
-        if (videoRef.current.readyState >= 2) {
-          ctx.drawImage(videoRef.current, 0, 0, 48, 36);
-          const data = ctx.getImageData(12, 8, 24, 14).data;
-          let sum = 0;
-          for (let i = 0; i < data.length; i += 4) {
-            sum += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-          }
-          const avg = sum / (data.length / 4);
-          if (prevLuma > 0 && cooldown <= 0 && Math.abs(avg - prevLuma) > 5.5) {
-            setBlinkCount((c) => c + 1);
-            setDroopScore((d) => Math.min(92, Math.max(12, Math.round(d * 0.8 + 26))));
-            cooldown = 18;
-          } else {
-            cooldown = Math.max(0, cooldown - 1);
-          }
-          prevLuma = avg;
-        }
-        rafCamRef.current = requestAnimationFrame(loop);
-      };
-      rafCamRef.current = requestAnimationFrame(loop);
-    } catch {
-      setCamStatus('未开启摄像头权限，已切换为触控测试');
-      setCamEnabled(false);
     }
   };
 
@@ -187,26 +153,32 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
   );
 
   const handleCommit = () => {
-    const res = store.recordPvtCalibration(effectiveTrials, subjectiveKss, selectedAnchor);
+    const res = store.recordPvtCalibration(effectiveTrials, subjectiveKss, selectedSituation);
     setCommitResult(res);
   };
 
   const selectedLevelLabel =
     SUBJ_LEVELS.find((lv) => Math.abs(subjectiveKss - lv.kss) < 0.2)?.label ?? '中等';
+  const selectedSituationItem = RECENT_SITUATIONS.find((s) => s.kind === selectedSituation);
+
+  const plainResultExplanation = useMemo(() => {
+    if (blindSpot.isBlindSpot) {
+      return `你自己感觉「${selectedLevelLabel}」，但 5 次点击平均反应需要 ${pvtSummary.meanRtMs} 毫秒（正常清醒一般在 250 毫秒左右），说明身体已经比感觉更疲劳了。建议今晚早点休息，暂时别安排特别费脑的事。`;
+    }
+    return `你自己感觉「${selectedLevelLabel}」，实测平均反应 ${pvtSummary.meanRtMs} 毫秒，主观感受和身体真实反应速度基本一致。`;
+  }, [blindSpot.isBlindSpot, selectedLevelLabel, pvtSummary.meanRtMs]);
 
   return (
     <div className="space-y-3.5 p-3.5">
       <section className="np-glass-card space-y-3 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <span className="text-[11px] font-bold text-[#FF4D00]">15 秒反应力测试</span>
-            <h3 className="mt-0.5 text-[14.5px] font-bold text-[#161615]">
-              测测你是不是“以为自己不困，其实已经累了”
-            </h3>
-          </div>
+        <div>
+          <span className="text-[11px] font-bold text-[#FF4D00]">15 秒反应力测试</span>
+          <h3 className="mt-0.5 text-[14.5px] font-bold text-[#161615]">
+            测测你是不是“以为自己不困，其实已经累了”
+          </h3>
         </div>
 
-        {/* 3-Step Tabs */}
+        {/* 3 步切换标签 */}
         <div className="grid grid-cols-3 gap-1.5">
           {[
             { id: 1 as const, label: '1. 选当前感觉' },
@@ -235,7 +207,7 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
             <div className="mb-2 flex items-center justify-between text-[12.5px]">
               <strong className="text-[#161615]">现在感觉有多困？</strong>
               <span className="text-[11.5px] font-bold text-[#254EDB]">
-                自评：{selectedLevelLabel}
+                当前选择：{selectedLevelLabel}
               </span>
             </div>
             <div className="grid grid-cols-5 gap-1.5">
@@ -258,28 +230,48 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
 
           <div>
             <div className="mb-2 text-[12px] font-bold text-[#161615]">
-              最近有这些情况吗？（可选，帮系统更懂你的作息）
+              最近有这些情况吗？（可选，点选后会在测试结束时一并记录）
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {BEHAVIORAL_ANCHOR_CATALOG.slice(0, 4).map((item) => {
-                const active = selectedAnchor === item.kind;
+              {RECENT_SITUATIONS.map((item) => {
+                const active = selectedSituation === item.kind;
                 return (
                   <button
                     key={item.kind}
                     type="button"
-                    onClick={() => setSelectedAnchor(active ? null : item.kind)}
-                    className={`np-press np-subcard p-2.5 text-left ${
-                      active ? 'border-[#254EDB] bg-[#254EDB]/[0.08]' : ''
+                    aria-pressed={active}
+                    onClick={() => setSelectedSituation(active ? null : item.kind)}
+                    className={`np-press np-subcard flex items-start justify-between gap-2 p-3 text-left transition-all ${
+                      active
+                        ? 'border-2 border-[#254EDB] bg-[#EEF2FF]'
+                        : 'border border-black/[0.08] hover:border-[#254EDB]/40'
                     }`}
                   >
-                    <div className="text-[11.5px] font-bold text-[#161615]">{item.question}</div>
-                    <div className="mt-0.5 text-[10px] text-[#6E6C66]">
-                      {sanitizeUiText(item.targetDescription)}
+                    <div className="min-w-0">
+                      <div
+                        className={`text-[12px] font-bold ${
+                          active ? 'text-[#254EDB]' : 'text-[#161615]'
+                        }`}
+                      >
+                        {item.question}
+                      </div>
+                      <div className="mt-0.5 text-[10.5px] text-[#6E6C66]">{item.hint}</div>
                     </div>
+                    <CheckCircle2
+                      className={`mt-0.5 h-4 w-4 shrink-0 ${
+                        active ? 'text-[#254EDB]' : 'text-black/15'
+                      }`}
+                    />
                   </button>
                 );
               })}
             </div>
+
+            {selectedSituationItem && (
+              <div className="np-pop-in mt-2.5 rounded-xl bg-[#254EDB]/10 px-3 py-2 text-[11.5px] font-semibold text-[#254EDB]">
+                已选中「{selectedSituationItem.question}」，点击下方按钮测完反应后，系统会一起帮你调整作息建议。
+              </div>
+            )}
           </div>
 
           <button
@@ -288,60 +280,30 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
             className="np-press inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#FF4D00] py-2.5 text-[12.5px] font-bold text-white"
           >
             <Zap className="h-4 w-4" />
-            开始 15 秒反应测试
+            下一步：开始 15 秒反应测试
           </button>
         </section>
       )}
 
       {step === 2 && (
         <section className="np-glass-card space-y-3 p-4">
-          <div className="np-subcard flex flex-wrap items-center justify-between gap-2 p-2.5">
-            <button
-              type="button"
-              onClick={() => void toggleCamera()}
-              className={`np-press inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-semibold ${
-                camEnabled
-                  ? 'bg-[#1F7A5C] text-white'
-                  : 'border border-black/[0.08] bg-white text-[#161615]'
-              }`}
-            >
-              {camEnabled ? <Camera className="h-3.5 w-3.5" /> : <CameraOff className="h-3.5 w-3.5" />}
-              <span>
-                {camEnabled
-                  ? '镜头辅助已开启（仅本地识别）'
-                  : '开启前置镜头看眨眼频率（可选，不上传）'}
-              </span>
-            </button>
-            <div className="flex items-center gap-2 text-[10.5px] text-[#6E6C66] tabular-nums">
-              {camEnabled ? (
-                <>
-                  <video
-                    ref={videoRef}
-                    muted
-                    playsInline
-                    className="h-7 w-9 rounded-lg object-cover"
-                  />
-                  <span className="font-semibold text-[#1F7A5C]">
-                    眨眼 {blinkCount} 次 · 疲惫度 {droopScore}%
-                  </span>
-                </>
-              ) : (
-                <span>{camStatus}</span>
-              )}
-            </div>
+          <div className="rounded-xl bg-black/[0.04] px-3 py-2 text-[11.5px] text-[#52504A]">
+            规则：等待黑色方块随机变成<strong className="text-[#FF4D00]">橙红色</strong>后再点击。若还没变色就提前点，将直接判定为<strong>误判</strong>并重测该轮。
           </div>
 
           <button
             type="button"
             onClick={handlePadTap}
-            className={`np-press flex h-[172px] w-full flex-col items-center justify-center rounded-2xl border-2 px-4 text-center transition select-none ${
+            className={`np-press flex h-[184px] w-full flex-col items-center justify-center rounded-2xl border-2 px-4 text-center transition select-none ${
               trialPhase === 'ready'
                 ? 'border-[#FF4D00] bg-[#FF4D00] text-white'
-                : trialPhase === 'waiting'
-                  ? 'border-[#161615] bg-[#161615] text-[#FAF9F6]'
-                  : trialPhase === 'done'
-                    ? 'border-[#1F7A5C] bg-[#1F7A5C]/12 text-[#161615]'
-                    : 'border-black/[0.1] bg-white/85 text-[#161615]'
+                : trialPhase === 'false_start'
+                  ? 'border-[#DC2626] bg-[#FEE2E2] text-[#991B1B]'
+                  : trialPhase === 'waiting'
+                    ? 'border-[#161615] bg-[#161615] text-[#FAF9F6]'
+                    : trialPhase === 'done'
+                      ? 'border-[#1F7A5C] bg-[#1F7A5C]/12 text-[#161615]'
+                      : 'border-black/[0.1] bg-white/85 text-[#161615]'
             }`}
           >
             {trialPhase === 'idle' && (
@@ -349,19 +311,23 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
                 <Activity className="mb-1.5 h-6 w-6 text-[#254EDB]" />
                 <div className="text-[14px] font-bold">点击开始 5 次反应速度测试</div>
                 <div className="mt-1 text-[11px] text-[#6E6C66]">
-                  1.5 到 3.5 秒内会变橙红色，看到马上点击
+                  1.8 到 4.5 秒内随时变橙红色，变色前千万别抢点
                 </div>
               </>
             )}
             {trialPhase === 'waiting' && (
               <>
                 <div className="text-[11.5px] text-[#A8A59B] tabular-nums">
-                  第 {rtList.length + 1} / 5 次 · 请保持专注
+                  第 {rtList.length + 1} / 5 次 · 等候变色
                 </div>
-                <div className="mt-1 text-[16px] font-bold">盯着屏幕 · 变色马上点...</div>
-                {falseStartHint && (
-                  <div className="mt-1 text-[11px] text-[#FF7A45]">{falseStartHint}</div>
-                )}
+                <div className="mt-1 text-[16px] font-bold">盯着屏幕 · 变色马上点</div>
+              </>
+            )}
+            {trialPhase === 'false_start' && (
+              <>
+                <AlertTriangle className="mb-1.5 h-6 w-6 text-[#DC2626]" />
+                <div className="text-[15px] font-bold">提前点击，算作误判！</div>
+                <div className="mt-1 text-[11.5px] font-medium">{falseStartMsg}</div>
               </>
             )}
             {trialPhase === 'ready' && (
@@ -374,13 +340,19 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
               <>
                 <CheckCircle2 className="mb-1 h-6 w-6 text-[#1F7A5C]" />
                 <div className="text-[14px] font-bold">
-                  测试完成 · 平均反应 {pvtSummary.meanRtMs} 毫秒（走神 {pvtSummary.lapses} 次）
+                  测试完成 · 平均反应 {pvtSummary.meanRtMs} 毫秒
+                  {pvtSummary.lapses > 0 ? `（反应较慢 ${pvtSummary.lapses} 次）` : ''}
                 </div>
+                {falseStarts > 0 && (
+                  <div className="mt-1 text-[11px] font-medium text-[#B45309]">
+                    其中提前抢点误判 {falseStarts} 次（已自动剔除）
+                  </div>
+                )}
               </>
             )}
           </button>
 
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             {[0, 1, 2, 3, 4].map((idx) => {
               const val = rtList[idx];
               const isLapse = val !== undefined && val > 500;
@@ -399,14 +371,29 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
                 </span>
               );
             })}
+            {falseStarts > 0 && (
+              <span className="rounded-xl bg-[#DC2626]/12 px-2.5 py-1 text-[11px] font-bold text-[#DC2626] tabular-nums">
+                误判 {falseStarts} 次
+              </span>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap gap-1.5">
+              {trialPhase === 'done' && (
+                <button
+                  type="button"
+                  onClick={handleStartPvt}
+                  className="np-press rounded-xl border border-black/[0.08] bg-white px-3 py-1.5 text-[11px] font-semibold text-[#161615]"
+                >
+                  再测一次
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
                   if (timerRef.current !== null) clearTimeout(timerRef.current);
+                  setFalseStarts(0);
                   setRtList(PVT_PRESET_BLINDSPOT);
                   setTrialPhase('done');
                   setStep(3);
@@ -420,6 +407,7 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
                 type="button"
                 onClick={() => {
                   if (timerRef.current !== null) clearTimeout(timerRef.current);
+                  setFalseStarts(0);
                   setRtList(PVT_PRESET_ALERT);
                   setTrialPhase('done');
                   setStep(3);
@@ -464,8 +452,18 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
               </span>
             </div>
             <p className="mt-1.5 text-[12px] leading-relaxed text-[#4F4E49]">
-              {sanitizeUiText(blindSpot.message)}
+              {plainResultExplanation}
             </p>
+            {falseStarts > 0 && (
+              <p className="mt-1 text-[11px] font-medium text-[#B45309]">
+                本次测试出现 {falseStarts} 次提前抢点（误判），已自动剔除预判记录，仅按真实反应速度计算。
+              </p>
+            )}
+            {selectedSituationItem && (
+              <p className="mt-1 text-[11px] font-medium text-[#254EDB]">
+                已关联情况：「{selectedSituationItem.question}」
+              </p>
+            )}
 
             <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
               <div className="np-subcard p-2.5">
@@ -501,11 +499,6 @@ export function PvtLabScreen({ store }: PvtLabScreenProps) {
                 </div>
               </div>
             </div>
-            {camEnabled && (
-              <div className="mt-2 text-[11px] font-medium text-[#1F7A5C] tabular-nums">
-                镜头辅助记录：眨眼 {blinkCount} 次 · 疲惫度 {droopScore}%
-              </div>
-            )}
           </div>
 
           <div className="np-subcard space-y-2 p-3.5">
